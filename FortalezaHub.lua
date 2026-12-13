@@ -1,4 +1,3 @@
-
 --[[
     FORTALEZA HUB | V1.7
     Para Delta Executor (Android) - Luau
@@ -12,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V1.7"
+local VERSION = "V1.8"
 
 -- Evitar duplicados
 do
@@ -1224,6 +1223,8 @@ for _, word in ipairs({
     "calendario", "button", "boton", "door", "puerta", "portal", "spawn",
     "teleport", "index", "indice", "trade", "rebirth", "renacer",
     "machine", "maquina", "conveyor", "cinta", "pad",
+    "design", "diseno", "dise", "belt", "track", "lane", "runway",
+    "floor", "suelo", "platform", "plataforma", "stairs", "escalera",
 }) do
     PET_NAME_BLACKLIST[word] = true
 end
@@ -1303,6 +1304,51 @@ local function petsDiscover()
     for model in pairs(candidates) do
         if isPetModel(model, myChar) then
             result[model] = true
+        end
+    end
+
+    -- Todas las mascotas comparten estructura: si una mascota confirmada
+    -- vive en una carpeta/modelo contenedor, sus hermanos con la misma
+    -- estructura también son mascotas (aunque no se lea su rareza).
+    local function signature(model)
+        local sig = ""
+        if model:FindFirstChildWhichIsA("Humanoid", true) then sig = sig .. "H" end
+        if model:FindFirstChildWhichIsA("AnimationController", true) then sig = sig .. "A" end
+        return sig
+    end
+
+    local sigs = {}
+    local containers = {}
+
+    for model in pairs(result) do
+        sigs[signature(model)] = true
+
+        local parent = model.Parent
+        if parent and parent ~= workspace
+            and (parent:IsA("Folder") or parent:IsA("Model"))
+            and not Players:GetPlayerFromCharacter(parent) then
+            containers[parent] = true
+        end
+    end
+
+    for container in pairs(containers) do
+        if not result[container] then
+            for _, child in ipairs(container:GetChildren()) do
+                if child:IsA("Model") and not result[child]
+                    and not isBlacklistedName(child.Name)
+                    and not Players:GetPlayerFromCharacter(child)
+                    and not (myChar and child:IsDescendantOf(myChar))
+                    and sigs[signature(child)]
+                    and espPetsGetPart(child) then
+                    local ok, size = pcall(function()
+                        return child:GetExtentsSize()
+                    end)
+
+                    if ok and size.Magnitude <= PET_MAX_SIZE then
+                        result[child] = true
+                    end
+                end
+            end
         end
     end
 
@@ -2051,25 +2097,75 @@ refresh()
 ----------------------------------------------------------------------
 
 local minimized = false
-local bodyItems = {scroll, searchBar}
+local bodyItems = {panel, searchBar}
 
 for _, t in pairs(tabButtons) do
     table.insert(bodyItems, t.btn)
 end
 
-minBtn.Activated:Connect(function()
-    minimized = not minimized
+-- Icono 🏰 que aparece cuando el menú está minimizado.
+local iconBtn = makeRedButton(root, "🏰", UDim2.fromOffset(52, 46), UDim2.fromOffset(118, 0), 28)
+iconBtn.Name = "MinimizedIcon"
+iconBtn.Visible = false
+
+local function setMinimized(value)
+    minimized = value
 
     for _, item in ipairs(bodyItems) do
         item.Visible = not minimized
     end
 
-    panel.Size = minimized
-        and UDim2.fromOffset(PANEL_W, BAR_H)
-        or UDim2.fromOffset(PANEL_W, PANEL_H)
+    iconBtn.Visible = minimized
+end
 
-    minBtn.Text = minimized and "+" or "-"
+minBtn.Activated:Connect(function()
+    setMinimized(true)
 end)
+
+-- El icono se puede arrastrar; un toque corto restaura el menú.
+do
+    local pressing = false
+    local moved = false
+    local dragStart, startPos
+
+    iconBtn.InputBegan:Connect(function(input)
+        if isPress(input) then
+            pressing = true
+            moved = false
+            dragStart = input.Position
+            startPos = root.Position
+        end
+    end)
+
+    track(UserInputService.InputChanged:Connect(function(input)
+        if pressing and isMove(input) then
+            local delta = input.Position - dragStart
+
+            if delta.Magnitude > 8 then
+                moved = true
+            end
+
+            if moved then
+                root.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end))
+
+    track(UserInputService.InputEnded:Connect(function(input)
+        if pressing and isPress(input) then
+            pressing = false
+
+            if not moved then
+                setMinimized(false)
+            end
+        end
+    end))
+end
 
 local function cleanup()
     State.goodOn = false
