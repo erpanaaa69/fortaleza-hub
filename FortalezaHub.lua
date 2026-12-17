@@ -1,3 +1,4 @@
+
 --[[
     FORTALEZA HUB | V1.7
     Para Delta Executor (Android) - Luau
@@ -11,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V1.8"
+local VERSION = "V1.9"
 
 -- Evitar duplicados
 do
@@ -838,7 +839,8 @@ end
 addTabButton("PVP", "⚔️ PVP", 0, 44)
 addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 100)
 addTabButton("ADMIN", "🔥 ADMIN ABUSE", 452, 44)
-addTabButton("CONFIG", "⚙️ CONFIGURACIÓN", 452, 100)
+addTabButton("VIP", "👑 VIP", 452, 100)
+addTabButton("CONFIG", "⚙️ CONFIGURACIÓN", 452, 156)
 
 ----------------------------------------------------------------------
 -- ESP JUGADORES
@@ -1802,6 +1804,7 @@ local function tpCollect()
             table.insert(list, {
                 model = model,
                 name = model.Name,
+                rarityKey = rarityKey,
                 variant = tpGetVariant(model),
                 rarity = rarityKey and RARITY_LABEL[rarityKey] or nil,
                 dist = origin and (part.Position - origin).Magnitude or 0,
@@ -1835,6 +1838,25 @@ local function tpCollect()
     end
 
     return list
+end
+
+-- Filtros de rareza de TP Pets (independientes de los de ESP Pets).
+local TPFilters = {}
+for _, info in ipairs(rarityNames) do
+    TPFilters[info.key] = true
+end
+
+-- Una mascota sin rareza legible solo se muestra con todos los filtros activos.
+local function tpPasses(e)
+    if e.rarityKey then
+        return TPFilters[e.rarityKey] == true
+    end
+
+    for _, info in ipairs(rarityNames) do
+        if not TPFilters[info.key] then return false end
+    end
+
+    return true
 end
 
 local function tpBuildEntry(parent, e, order, onClick)
@@ -1917,7 +1939,7 @@ local function addTPPetsRow()
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(10, 0)
-    label.Size = UDim2.new(1, -118, 1, 0)
+    label.Size = UDim2.new(1, -160, 1, 0)
     label.Text = "› TP Pets"
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 22, true)
@@ -1932,11 +1954,37 @@ local function addTPPetsRow()
     )
     searchBtn.AnchorPoint = Vector2.new(1, 0.5)
 
+    -- Flecha desplegable de filtros de rareza.
+    local expandBtn = Instance.new("TextButton")
+    expandBtn.AutoButtonColor = false
+    expandBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+    expandBtn.BorderSizePixel = 0
+    expandBtn.AnchorPoint = Vector2.new(1, 0.5)
+    expandBtn.Position = UDim2.new(1, -114, 0.5, 0)
+    expandBtn.Size = UDim2.fromOffset(34, 30)
+    expandBtn.Text = "▼"
+    styleText(expandBtn, 17, true)
+    applyCorner(expandBtn, 5)
+    applyStroke(expandBtn, 2)
+    expandBtn.Parent = header
+
+    -- Panel de filtros de rareza.
+    local filterPanel = Instance.new("Frame")
+    filterPanel.Name = "RarityFilters"
+    filterPanel.Size = UDim2.new(1, 0, 0, 92)
+    filterPanel.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
+    filterPanel.BorderSizePixel = 0
+    filterPanel.Visible = false
+    filterPanel.LayoutOrder = 2
+    filterPanel.Parent = box
+    applyCorner(filterPanel, 5)
+    applyStroke(filterPanel, 2, Color3.fromRGB(120, 25, 25))
+
     -- Línea de estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
     status.Size = UDim2.new(1, 0, 0, 24)
-    status.LayoutOrder = 2
+    status.LayoutOrder = 3
     status.Text = "Pulsa BUSCAR para ver las mascotas del mapa"
     status.TextWrapped = true
     styleText(status, 15, true)
@@ -1948,7 +1996,7 @@ local function addTPPetsRow()
     list.BorderSizePixel = 0
     list.Size = UDim2.new(1, 0, 0, 0)
     list.AutomaticSize = Enum.AutomaticSize.Y
-    list.LayoutOrder = 3
+    list.LayoutOrder = 4
     list.Parent = box
 
     local listLayoutInner = Instance.new("UIListLayout")
@@ -1987,37 +2035,124 @@ local function addTPPetsRow()
             .. " (" .. TP_VARIANTS[e.variant].label .. ")"
     end
 
-    local function scan()
+    local lastList = nil
+
+    local function render()
         clearList()
 
-        local ok, result = pcall(tpCollect)
+        if not lastList then return end
 
-        if not ok then
-            status.Text = "⚠ Error al buscar mascotas"
-            warn("[FortalezaHub] " .. tostring(result))
-            return
+        local shown = {}
+
+        for _, e in ipairs(lastList) do
+            if tpPasses(e) then
+                table.insert(shown, e)
+            end
         end
 
-        if #result == 0 then
+        if #lastList == 0 then
             status.Text = "No se ha encontrado ninguna mascota ahora mismo"
             return
         end
 
+        if #shown == 0 then
+            status.Text = string.format(
+                "Ninguna mascota con esos filtros (hay %d en total)",
+                #lastList
+            )
+            return
+        end
+
         status.Text = string.format(
-            "%d mascotas encontradas · toca una para ir",
-            #result
+            "%d de %d mascotas · toca una para ir",
+            #shown,
+            #lastList
         )
 
-        for i, e in ipairs(result) do
+        for i, e in ipairs(shown) do
             tpBuildEntry(list, e, i, function()
                 teleportTo(e)
             end)
         end
     end
 
+    local function scan()
+        local ok, result = pcall(tpCollect)
+
+        if not ok then
+            clearList()
+            lastList = nil
+            status.Text = "⚠ Error al buscar mascotas"
+            warn("[FortalezaHub] " .. tostring(result))
+            return
+        end
+
+        lastList = result
+        render()
+    end
+
+    -- Botones de rareza (se aplican al instante sobre la última búsqueda).
+    local filterButtons = {}
+
+    local function renderFilter(info)
+        local data = filterButtons[info.key]
+        local enabled = TPFilters[info.key]
+
+        data.button.Text = (enabled and "✓ " or "○ ") .. info.label
+
+        if enabled then
+            data.grad.Color = ColorSequence.new(
+                Color3.fromRGB(80, 170, 75),
+                Color3.fromRGB(25, 90, 35)
+            )
+        else
+            data.grad.Color = ColorSequence.new(
+                Color3.fromRGB(75, 75, 80),
+                Color3.fromRGB(35, 35, 40)
+            )
+        end
+    end
+
+    for i, info in ipairs(rarityNames) do
+        local col = (i - 1) % 2
+        local line = math.floor((i - 1) / 2)
+
+        local button = Instance.new("TextButton")
+        button.AutoButtonColor = false
+        button.BackgroundColor3 = WHITE
+        button.BorderSizePixel = 0
+        button.Position = UDim2.fromOffset(6 + col * 145, 5 + line * 21)
+        button.Size = UDim2.fromOffset(137, 19)
+        button.Text = ""
+        button.TextWrapped = true
+        styleText(button, 13, true)
+        applyCorner(button, 4)
+        applyStroke(button, 1)
+        local grad = applyGradient(button, GREEN_TOP, GREEN_BOT)
+        button.Parent = filterPanel
+
+        filterButtons[info.key] = {button = button, grad = grad}
+
+        button.Activated:Connect(function()
+            TPFilters[info.key] = not TPFilters[info.key]
+            renderFilter(info)
+            render()
+        end)
+
+        renderFilter(info)
+    end
+
+    local expanded = false
+
+    expandBtn.Activated:Connect(function()
+        expanded = not expanded
+        filterPanel.Visible = expanded
+        expandBtn.Text = expanded and "▲" or "▼"
+    end)
+
     searchBtn.Activated:Connect(scan)
 
-    registerRow(box, "ADMIN", "TP Pets teletransporte teleport mascotas animales oro diamante normal")
+    registerRow(box, "ADMIN", "TP Pets teletransporte teleport mascotas animales oro diamante normal rareza filtro comun poco comun rara epica legendaria mitica secreto divino")
 end
 
 ----------------------------------------------------------------------
@@ -2087,6 +2222,7 @@ addESPPetsRow()
 -- Próximamente
 -- ADMIN ABUSE
 addTPPetsRow()
+addPlaceholder("VIP", "VIP 👑")
 addPlaceholder("CONFIG", "CONFIGURACIÓN")
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
