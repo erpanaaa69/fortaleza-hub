@@ -12,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V1.9"
+local VERSION = "V2.0"
 
 -- Evitar duplicados
 do
@@ -48,6 +48,9 @@ local State = {
     autoHitOn = false,
     speedOn = false,
     speedValue = 50,
+    jumpOn = false,
+    jumpValue = 100,
+    infJumpOn = false,
     noclipOn = false,
     flyOn = false,
     flySpeed = 50,
@@ -87,6 +90,90 @@ function Speed.stop()
         hum.WalkSpeed = Speed.original
     end
     Speed.lastHum = nil
+end
+
+-- SALTO (fuerza de salto ajustable)
+local Jump = {conn = nil, lastHum = nil, origPower = 50, origHeight = 7.2}
+
+function Jump.start()
+    if Jump.conn then return end
+    Jump.conn = RunService.Heartbeat:Connect(function()
+        local hum = getHumanoid()
+        if not hum then return end
+
+        if hum ~= Jump.lastHum then
+            Jump.lastHum = hum
+            Jump.origPower = hum.JumpPower
+            Jump.origHeight = hum.JumpHeight
+        end
+
+        if hum.UseJumpPower then
+            if hum.JumpPower ~= State.jumpValue then
+                hum.JumpPower = State.jumpValue
+            end
+        else
+            -- Altura equivalente a esa fuerza: v² / (2 * gravedad)
+            local height = (State.jumpValue ^ 2) / (2 * workspace.Gravity)
+            if math.abs(hum.JumpHeight - height) > 0.01 then
+                hum.JumpHeight = height
+            end
+        end
+    end)
+end
+
+function Jump.stop()
+    if Jump.conn then
+        Jump.conn:Disconnect()
+        Jump.conn = nil
+    end
+
+    local hum = getHumanoid()
+    if hum and Jump.lastHum == hum then
+        hum.JumpPower = Jump.origPower
+        hum.JumpHeight = Jump.origHeight
+    end
+
+    Jump.lastHum = nil
+end
+
+-- I.S (salto infinito: puedes saltar en el aire todas las veces que quieras)
+local InfJump = {conn = nil, last = 0}
+
+function InfJump.start()
+    if InfJump.conn then return end
+
+    InfJump.conn = UserInputService.JumpRequest:Connect(function()
+        if not State.infJumpOn then return end
+
+        local now = os.clock()
+        if now - InfJump.last < 0.12 then return end
+        InfJump.last = now
+
+        local hum = getHumanoid()
+        local root = getRoot()
+        if not hum or not root or hum.Health <= 0 then return end
+
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+
+        -- En el aire, además se da el impulso a mano para que siempre suba.
+        if hum.FloorMaterial == Enum.Material.Air then
+            local power = hum.UseJumpPower
+                and hum.JumpPower
+                or math.sqrt(2 * workspace.Gravity * hum.JumpHeight)
+            local v = root.AssemblyLinearVelocity
+
+            if v.Y < power then
+                root.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z)
+            end
+        end
+    end)
+end
+
+function InfJump.stop()
+    if InfJump.conn then
+        InfJump.conn:Disconnect()
+        InfJump.conn = nil
+    end
 end
 
 -- NOCLIP
@@ -1787,6 +1874,77 @@ local function tpGetVariant(model)
     return "normal"
 end
 
+-- TP Pets solo lista las mascotas de la TIENDA (las que se compran).
+-- Se descartan las que están en las bases de los jugadores:
+--   · con un ancestro llamado Base/Plot/Slot... o con el nombre de un jugador
+--   · con un ancestro con atributo de dueño (Owner, UserId...)
+--   · con un ProximityPrompt de robar/coger (las de tienda dicen comprar)
+local TP_BASE_WORDS = {
+    base = true, bases = true, plot = true, plots = true,
+    slot = true, slots = true, home = true, casa = true,
+}
+
+local TP_OWNER_KEYS = {
+    owner = true, ownerid = true, ownername = true, userid = true, player = true,
+}
+
+local function tpPromptKind(model)
+    local steal = false
+
+    for _, item in ipairs(model:GetDescendants()) do
+        if item:IsA("ProximityPrompt") then
+            local t = string.lower(item.ActionText .. " " .. item.ObjectText)
+
+            if t:find("compr", 1, true) or t:find("buy", 1, true)
+                or t:find("purchase", 1, true) then
+                return "buy"
+            end
+
+            if t:find("robar", 1, true) or t:find("steal", 1, true)
+                or t:find("coger", 1, true) or t:find("recog", 1, true)
+                or t:find("take", 1, true) or t:find("grab", 1, true)
+                or t:find("collect", 1, true) then
+                steal = true
+            end
+        end
+    end
+
+    return steal and "steal" or nil
+end
+
+local function tpIsShopPet(model)
+    local current = model.Parent
+
+    while current and current ~= workspace do
+        local s = tostring(current.Name)
+        s = s:gsub("(%l)(%u)", "%1 %2")
+        s = s:gsub("[_%-%.%d]", " ")
+        s = string.lower(s)
+
+        for word in s:gmatch("%a+") do
+            if TP_BASE_WORDS[word] then return false end
+        end
+
+        if Players:FindFirstChild(current.Name) then return false end
+
+        local ok, attributes = pcall(function()
+            return current:GetAttributes()
+        end)
+
+        if ok and type(attributes) == "table" then
+            for key in pairs(attributes) do
+                if TP_OWNER_KEYS[string.lower(tostring(key))] then
+                    return false
+                end
+            end
+        end
+
+        current = current.Parent
+    end
+
+    return tpPromptKind(model) ~= "steal"
+end
+
 -- Devuelve la lista ordenada: nombre -> variante -> distancia.
 local function tpCollect()
     local myRoot = getRoot()
@@ -1796,7 +1954,7 @@ local function tpCollect()
     local list = {}
 
     for model in pairs(models) do
-        local part = espPetsGetPart(model)
+        local part = tpIsShopPet(model) and espPetsGetPart(model)
 
         if part then
             local rarityKey = espPetsGetRarity(model)
@@ -2202,6 +2360,20 @@ addSliderRow("UTILIDAD", "Velocidad", "speed", 16, 200, State.speedValue, functi
     State.speedValue = v
 end)
 
+addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
+    State.jumpOn = on
+    if on then Jump.start() else Jump.stop() end
+end)
+
+addSliderRow("UTILIDAD", "Fuerza de Salto", "jump saltar altura", 50, 300, State.jumpValue, function(v)
+    State.jumpValue = v
+end)
+
+addToggleRow("UTILIDAD", "I.S", "salto infinito infinite jump saltar cielo aire", function(on)
+    State.infJumpOn = on
+    if on then InfJump.start() else InfJump.stop() end
+end)
+
 addToggleRow("UTILIDAD", "Vuelo", "fly volar", function(on)
     State.flyOn = on
     if on then Fly.start() else Fly.stop() end
@@ -2307,6 +2479,8 @@ local function cleanup()
     State.goodOn = false
     State.autoHitOn = false
     State.speedOn = false
+    State.jumpOn = false
+    State.infJumpOn = false
     State.noclipOn = false
     State.flyOn = false
     State.espOn = false
@@ -2315,6 +2489,8 @@ local function cleanup()
     pcall(Good.stop)
     pcall(AutoHit.stop)
     pcall(Speed.stop)
+    pcall(Jump.stop)
+    pcall(InfJump.stop)
     pcall(Noclip.stop)
     pcall(Fly.stop)
     pcall(ESP.stop)
