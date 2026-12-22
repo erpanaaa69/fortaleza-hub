@@ -1,6 +1,5 @@
-
 --[[
-    FORTALEZA HUB | V1.7
+    FORTALEZA HUB | V2.1
     Para Delta Executor (Android) - Luau
     Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN.
     Uso previsto: SOLO entornos propios, privados o autorizados.
@@ -10,9 +9,10 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V2.0"
+local VERSION = "V2.1"
 
 -- Evitar duplicados
 do
@@ -112,7 +112,6 @@ function Jump.start()
                 hum.JumpPower = State.jumpValue
             end
         else
-            -- Altura equivalente a esa fuerza: v² / (2 * gravedad)
             local height = (State.jumpValue ^ 2) / (2 * workspace.Gravity)
             if math.abs(hum.JumpHeight - height) > 0.01 then
                 hum.JumpHeight = height
@@ -136,7 +135,7 @@ function Jump.stop()
     Jump.lastHum = nil
 end
 
--- I.S (salto infinito: puedes saltar en el aire todas las veces que quieras)
+-- I.S (salto infinito)
 local InfJump = {conn = nil, last = 0}
 
 function InfJump.start()
@@ -155,7 +154,6 @@ function InfJump.start()
 
         hum:ChangeState(Enum.HumanoidStateType.Jumping)
 
-        -- En el aire, además se da el impulso a mano para que siempre suba.
         if hum.FloorMaterial == Enum.Material.Air then
             local power = hum.UseJumpPower
                 and hum.JumpPower
@@ -173,6 +171,15 @@ function InfJump.stop()
     if InfJump.conn then
         InfJump.conn:Disconnect()
         InfJump.conn = nil
+    end
+
+    -- FIX: frenar el impulso vertical residual si estaba en el aire.
+    local root = getRoot()
+    if root then
+        local v = root.AssemblyLinearVelocity
+        if v.Y > 0 then
+            root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+        end
     end
 end
 
@@ -205,7 +212,7 @@ function Noclip.stop()
 end
 
 -- VUELO
-local Fly = {conn = nil, att = nil, lv = nil}
+local Fly = {conn = nil, att = nil, lv = nil, platformWas = false}
 
 local function flyClearObjects()
     if Fly.lv then Fly.lv:Destroy() Fly.lv = nil end
@@ -214,6 +221,14 @@ end
 
 function Fly.start()
     if Fly.conn then return end
+
+    -- FIX: desactivar gravedad del humanoid para evitar caídas y jitter.
+    local hum = getHumanoid()
+    if hum then
+        Fly.platformWas = hum.PlatformStand
+        hum.PlatformStand = true
+    end
+
     Fly.conn = RunService.Heartbeat:Connect(function()
         local root = getRoot()
         local hum = getHumanoid()
@@ -273,6 +288,12 @@ function Fly.stop()
         Fly.conn = nil
     end
     flyClearObjects()
+
+    -- FIX: restaurar PlatformStand.
+    local hum = getHumanoid()
+    if hum then
+        hum.PlatformStand = Fly.platformWas
+    end
 end
 
 -- GOOD MODE
@@ -282,7 +303,8 @@ local Good = {
     loop = nil,
     walk = 16,
     jumpPower = 50,
-    jumpHeight = 7.2
+    jumpHeight = 7.2,
+    lastHum = nil,
 }
 
 local function goodSaveStats(hum)
@@ -297,6 +319,7 @@ local function goodBind(hum)
         Good.healthConn = nil
     end
 
+    Good.lastHum = hum
     goodSaveStats(hum)
 
     Good.healthConn = hum.HealthChanged:Connect(function(health)
@@ -361,6 +384,24 @@ function Good.stop()
     if Good.healthConn then Good.healthConn:Disconnect() Good.healthConn = nil end
     if Good.charConn then Good.charConn:Disconnect() Good.charConn = nil end
     if Good.loop then Good.loop:Disconnect() Good.loop = nil end
+
+    -- FIX: restaurar stats guardados si seguimos en el mismo humanoid.
+    local hum = getHumanoid()
+    if hum and Good.lastHum == hum then
+        if not State.speedOn and hum.WalkSpeed ~= Good.walk then
+            hum.WalkSpeed = Good.walk
+        end
+        if not State.jumpOn then
+            if hum.UseJumpPower then
+                if hum.JumpPower ~= Good.jumpPower then
+                    hum.JumpPower = Good.jumpPower
+                end
+            elseif hum.JumpHeight ~= Good.jumpHeight then
+                hum.JumpHeight = Good.jumpHeight
+            end
+        end
+    end
+    Good.lastHum = nil
 end
 
 -- AUTO HIT
@@ -395,7 +436,8 @@ function AutoHit.start()
             local root = getRoot()
             local tool = char and char:FindFirstChildOfClass("Tool")
 
-            if root and tool then
+            -- FIX: exigir que el tool esté equipado (hijo del personaje).
+            if root and tool and tool.Parent == char then
                 for _, hum in ipairs(AutoHit.npcs) do
                     local model = hum.Parent
                     local npcRoot = model and model:FindFirstChild("HumanoidRootPart")
@@ -868,6 +910,12 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     end))
 
     registerRow(row, tab, name .. " " .. (alias or ""))
+    return function(v)
+        if type(v) == "number" then
+            value = math.clamp(math.floor(v + 0.5), minV, maxV)
+            render()
+        end
+    end
 end
 
 local function addPlaceholder(tab, heading)
@@ -950,6 +998,7 @@ local function espIsEnemy(plr)
 end
 
 local function espCreate(plr)
+    if not plr or plr.Parent == nil then return end
     if plr == LocalPlayer or ESP.entries[plr] or not ESP.folder then return end
 
     local hl = Instance.new("Highlight")
@@ -1025,6 +1074,13 @@ local function espRemove(plr)
 end
 
 local function espUpdate()
+    -- FIX: limpiar entradas huérfanas (jugadores que ya no existen).
+    for plr in pairs(ESP.entries) do
+        if not plr or plr.Parent == nil then
+            espRemove(plr)
+        end
+    end
+
     local cam = workspace.CurrentCamera
     local myRoot = getRoot()
     local origin = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
@@ -1102,7 +1158,6 @@ end
 
 ----------------------------------------------------------------------
 -- ESP PETS V1.5
--- Detecta prompts habilitados y filtra por rareza.
 ----------------------------------------------------------------------
 
 local rarityNames = {
@@ -1116,23 +1171,18 @@ local rarityNames = {
     {key = "divino", label = "Divino"},
 }
 
+-- FIX: inicializar filtros dinámicamente desde rarityNames.
 local ESPPets = {
     conn = nil,
     entries = {},
     folder = nil,
     acc = 0,
     scanAcc = 0,
-    filters = {
-        ["comun"] = true,
-        ["poco comun"] = true,
-        ["rara"] = true,
-        ["epica"] = true,
-        ["legendaria"] = true,
-        ["mitica"] = true,
-        ["secreto"] = true,
-        ["divino"] = true,
-    }
+    filters = {},
 }
+for _, info in ipairs(rarityNames) do
+    ESPPets.filters[info.key] = true
+end
 
 local RARITY_WORDS = {
     {" poco comun ", "poco comun"},
@@ -1159,8 +1209,6 @@ local RARITY_WORDS = {
     {" common ", "comun"},
 }
 
--- Solo acepta la rareza como PALABRA COMPLETA en textos cortos.
--- Así "Común" cuenta, pero "Comunidad" o descripciones largas no.
 local function normalizeRarity(value)
     if type(value) ~= "string" then return nil end
 
@@ -1178,7 +1226,6 @@ local function normalizeRarity(value)
     local collapsed = s:gsub("%s+", " ")
     s = " " .. collapsed .. " "
 
-    -- Las rarezas largas se comprueban antes que las cortas.
     for _, pair in ipairs(RARITY_WORDS) do
         if s:find(pair[1], 1, true) then
             return pair[2]
@@ -1188,8 +1235,6 @@ local function normalizeRarity(value)
     return nil
 end
 
--- Busca rareza en atributos, StringValues y textos del modelo.
--- La rareza de una mascota no cambia, así que se guarda en caché.
 local rarityCache = setmetatable({}, {__mode = "k"})
 
 local function espPetsGetRarity(model)
@@ -1248,8 +1293,6 @@ local function espPetsIsAllowed(model)
         return ESPPets.filters[rarity] == true
     end
 
-    -- Si no se conoce la rareza, solo se muestra cuando todos
-    -- los filtros siguen activados. Así no se clasifica mal.
     for _, info in ipairs(rarityNames) do
         if not ESPPets.filters[info.key] then
             return false
@@ -1296,13 +1339,7 @@ local function espPetsGetPart(model)
 end
 
 ----------------------------------------------------------------------
--- DETECCIÓN DE MASCOTAS (la usan ESP Pets y TP Pets)
--- Una mascota es un Model que:
---   1) tiene rareza legible (Común, Rara, Épica...), y
---   2) no tiene nombre de base/tienda/cartel/calendario/etc., y
---   3) no es enorme (descarta bases y mapas).
--- Se descubre por ProximityPrompt, por textos de rareza y por atributos,
--- sin exigir que el prompt esté activo.
+-- DETECCIÓN DE MASCOTAS
 ----------------------------------------------------------------------
 
 local PET_NAME_BLACKLIST = {}
@@ -1352,7 +1389,6 @@ local function isPetModel(model, myChar)
     return true
 end
 
--- Devuelve un conjunto {[model] = true} con todas las mascotas del mapa.
 local function petsDiscover()
     local myChar = getChar()
     local candidates = {}
@@ -1360,6 +1396,20 @@ local function petsDiscover()
     local function addFrom(instance)
         local model = espPetsGetModel(instance)
         if model then candidates[model] = true end
+    end
+
+    -- FIX: usar CollectionService si el juego etiqueta mascotas.
+    for _, tag in ipairs({"Pet", "Mascota", "Egg", "Huevo", "Animal"}) do
+        local ok, tagged = pcall(function()
+            return CollectionService:GetTagged(tag)
+        end)
+        if ok and type(tagged) == "table" then
+            for _, model in ipairs(tagged) do
+                if model:IsA("Model") then
+                    candidates[model] = true
+                end
+            end
+        end
     end
 
     for _, item in ipairs(workspace:GetDescendants()) do
@@ -1396,9 +1446,6 @@ local function petsDiscover()
         end
     end
 
-    -- Todas las mascotas comparten estructura: si una mascota confirmada
-    -- vive en una carpeta/modelo contenedor, sus hermanos con la misma
-    -- estructura también son mascotas (aunque no se lea su rareza).
     local function signature(model)
         local sig = ""
         if model:FindFirstChildWhichIsA("Humanoid", true) then sig = sig .. "H" end
@@ -1441,7 +1488,6 @@ local function petsDiscover()
         end
     end
 
-    -- Si una mascota tiene submodelos candidatos, se queda solo el modelo principal.
     for model in pairs(result) do
         local parent = model.Parent
 
@@ -1565,7 +1611,8 @@ function ESPPets.start()
         ESPPets.acc += dt
         ESPPets.scanAcc += dt
 
-        if ESPPets.scanAcc >= 2 then
+        -- FIX: escaneo menos frecuente para no cargar en mapas grandes.
+        if ESPPets.scanAcc >= 3 then
             ESPPets.scanAcc = 0
             pcall(espPetsScan)
         end
@@ -1611,7 +1658,6 @@ local function addESPPetsRow()
     styleText(label, 22, true)
     label.Parent = row
 
-    -- Flecha desplegable: no es un interruptor normal.
     local expandBtn = Instance.new("TextButton")
     expandBtn.AutoButtonColor = false
     expandBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
@@ -1625,7 +1671,6 @@ local function addESPPetsRow()
     applyStroke(expandBtn, 2)
     expandBtn.Parent = row
 
-    -- Interruptor ON/OFF principal.
     local toggle = Instance.new("TextButton")
     toggle.AutoButtonColor = false
     toggle.BackgroundColor3 = WHITE
@@ -1640,7 +1685,6 @@ local function addESPPetsRow()
     local toggleGrad = applyGradient(toggle, RED_TOP, RED_BOT)
     toggle.Parent = row
 
-    -- Panel de filtros.
     local filterPanel = Instance.new("Frame")
     filterPanel.Name = "RarityFilters"
     filterPanel.Position = UDim2.fromOffset(8, 49)
@@ -1750,11 +1794,6 @@ end
 
 ----------------------------------------------------------------------
 -- TP PETS (pestaña ADMIN ABUSE)
--- Lista las mascotas que hay ahora mismo en el mapa y te teletransporta a la
--- que elijas. Usa la misma detección que ESP Pets (ProximityPrompt activo).
--- Variante (Normal / Oro / Diamante): se lee del nombre del modelo, de
--- atributos, de StringValue/BoolValue y de textos EXACTOS ("Gold", "Diamond"...).
--- Si el juego no expone la variante de ninguna de esas formas, saldrá NORMAL.
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -1794,7 +1833,6 @@ for _, info in ipairs(rarityNames) do
     RARITY_LABEL[info.key] = info.label
 end
 
--- Texto que es EXACTAMENTE una variante (evita confundir con precios "100 Gold").
 local function variantExact(value)
     if type(value) ~= "string" then return nil end
 
@@ -1805,8 +1843,6 @@ local function variantExact(value)
     return VARIANT_EXACT[s]
 end
 
--- Busca la variante como palabra suelta dentro del nombre del modelo.
--- "GoldDog" y "Gold_Dog" cuentan; "Goldfish" no.
 local function variantFromName(name)
     local s = tostring(name)
     s = s:gsub("(%l)(%u)", "%1 %2")
@@ -1874,14 +1910,16 @@ local function tpGetVariant(model)
     return "normal"
 end
 
--- TP Pets solo lista las mascotas de la TIENDA (las que se compran).
--- Se descartan las que están en las bases de los jugadores:
---   · con un ancestro llamado Base/Plot/Slot... o con el nombre de un jugador
---   · con un ancestro con atributo de dueño (Owner, UserId...)
---   · con un ProximityPrompt de robar/coger (las de tienda dicen comprar)
+-- FIX: exigir prompt de compra o contenedor de tienda.
 local TP_BASE_WORDS = {
     base = true, bases = true, plot = true, plots = true,
     slot = true, slots = true, home = true, casa = true,
+}
+
+local TP_SHOP_WORDS = {
+    shop = true, tienda = true, store = true, market = true,
+    mercadillo = true, egg = true, huevo = true, pet = true,
+    mascota = true, adopt = true, adoptme = true,
 }
 
 local TP_OWNER_KEYS = {
@@ -1914,6 +1952,7 @@ end
 
 local function tpIsShopPet(model)
     local current = model.Parent
+    local inShopContainer = false
 
     while current and current ~= workspace do
         local s = tostring(current.Name)
@@ -1923,6 +1962,7 @@ local function tpIsShopPet(model)
 
         for word in s:gmatch("%a+") do
             if TP_BASE_WORDS[word] then return false end
+            if TP_SHOP_WORDS[word] then inShopContainer = true end
         end
 
         if Players:FindFirstChild(current.Name) then return false end
@@ -1942,10 +1982,14 @@ local function tpIsShopPet(model)
         current = current.Parent
     end
 
-    return tpPromptKind(model) ~= "steal"
+    local kind = tpPromptKind(model)
+    if kind == "steal" then return false end
+    if kind == "buy" then return true end
+
+    -- Sin prompt de compra/robo: solo aceptar si está en contenedor de tienda.
+    return inShopContainer
 end
 
--- Devuelve la lista ordenada: nombre -> variante -> distancia.
 local function tpCollect()
     local myRoot = getRoot()
     local origin = myRoot and myRoot.Position
@@ -1981,7 +2025,6 @@ local function tpCollect()
         return a.dist < b.dist
     end)
 
-    -- Numerar (#1, #2...) solo si hay varias iguales (mismo nombre y variante).
     local totals, counters = {}, {}
 
     for _, e in ipairs(list) do
@@ -1998,13 +2041,11 @@ local function tpCollect()
     return list
 end
 
--- Filtros de rareza de TP Pets (independientes de los de ESP Pets).
 local TPFilters = {}
 for _, info in ipairs(rarityNames) do
     TPFilters[info.key] = true
 end
 
--- Una mascota sin rareza legible solo se muestra con todos los filtros activos.
 local function tpPasses(e)
     if e.rarityKey then
         return TPFilters[e.rarityKey] == true
@@ -2088,7 +2129,6 @@ local function addTPPetsRow()
     boxLayout.SortOrder = Enum.SortOrder.LayoutOrder
     boxLayout.Parent = box
 
-    -- Cabecera: nombre + botón BUSCAR
     local header = makeRow(46)
     header.Size = UDim2.new(1, 0, 0, 46)
     header.LayoutOrder = 1
@@ -2112,7 +2152,6 @@ local function addTPPetsRow()
     )
     searchBtn.AnchorPoint = Vector2.new(1, 0.5)
 
-    -- Flecha desplegable de filtros de rareza.
     local expandBtn = Instance.new("TextButton")
     expandBtn.AutoButtonColor = false
     expandBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
@@ -2126,7 +2165,6 @@ local function addTPPetsRow()
     applyStroke(expandBtn, 2)
     expandBtn.Parent = header
 
-    -- Panel de filtros de rareza.
     local filterPanel = Instance.new("Frame")
     filterPanel.Name = "RarityFilters"
     filterPanel.Size = UDim2.new(1, 0, 0, 92)
@@ -2138,7 +2176,6 @@ local function addTPPetsRow()
     applyCorner(filterPanel, 5)
     applyStroke(filterPanel, 2, Color3.fromRGB(120, 25, 25))
 
-    -- Línea de estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
     status.Size = UDim2.new(1, 0, 0, 24)
@@ -2148,7 +2185,6 @@ local function addTPPetsRow()
     styleText(status, 15, true)
     status.Parent = box
 
-    -- Lista de mascotas
     local list = Instance.new("Frame")
     list.BackgroundTransparency = 1
     list.BorderSizePixel = 0
@@ -2249,7 +2285,6 @@ local function addTPPetsRow()
         render()
     end
 
-    -- Botones de rareza (se aplican al instante sobre la última búsqueda).
     local filterButtons = {}
 
     local function renderFilter(info)
@@ -2328,6 +2363,11 @@ addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     if on then AutoHit.start() else AutoHit.stop() end
 end)
 
+-- FIX: slider de AutoHit Range (nuevo).
+addSliderRow("PVP", "Auto Hit Rango", "ataque npc rango distancia", 5, 50, AutoHit.range, function(v)
+    AutoHit.range = v
+end)
+
 local speedSetters = {}
 
 local function onSpeedToggle(on)
@@ -2356,8 +2396,12 @@ table.insert(
     addToggleRow("UTILIDAD", "Speed Hack", "velocidad", onSpeedToggle)
 )
 
+-- FIX: si el slider baja a 16, desactivar Speed automáticamente.
 addSliderRow("UTILIDAD", "Velocidad", "speed", 16, 200, State.speedValue, function(v)
     State.speedValue = v
+    if v <= 16 and State.speedOn then
+        onSpeedToggle(false)
+    end
 end)
 
 addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
@@ -2388,10 +2432,8 @@ addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on
     if on then ESP.start() else ESP.stop() end
 end)
 
--- ESP PETS con desplegable de rarezas
 addESPPetsRow()
 
--- Próximamente
 -- ADMIN ABUSE
 addTPPetsRow()
 addPlaceholder("VIP", "VIP 👑")
@@ -2411,7 +2453,6 @@ for _, t in pairs(tabButtons) do
     table.insert(bodyItems, t.btn)
 end
 
--- Icono 🏰 que aparece cuando el menú está minimizado.
 local iconBtn = makeRedButton(root, "🏰", UDim2.fromOffset(52, 46), UDim2.fromOffset(118, 0), 28)
 iconBtn.Name = "MinimizedIcon"
 iconBtn.Visible = false
@@ -2430,7 +2471,6 @@ minBtn.Activated:Connect(function()
     setMinimized(true)
 end)
 
--- El icono se puede arrastrar; un toque corto restaura el menú.
 do
     local pressing = false
     local moved = false
@@ -2552,20 +2592,41 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA
+-- PANTALLA DE CARGA (con fallback para CanvasGroup)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
     root.Visible = false
 
-    local overlay = Instance.new("CanvasGroup")
-    overlay.Name = "Loading"
-    overlay.Size = UDim2.fromScale(1, 1)
-    overlay.BackgroundColor3 = BLACK
-    overlay.BackgroundTransparency = 0.35
-    overlay.BorderSizePixel = 0
-    overlay.Active = true
-    overlay.Parent = gui
+    local overlay
+    local useCanvasGroup = false
+
+    local okCG, cg = pcall(function()
+        local obj = Instance.new("CanvasGroup")
+        obj.Name = "Loading"
+        obj.Size = UDim2.fromScale(1, 1)
+        obj.BackgroundColor3 = BLACK
+        obj.BackgroundTransparency = 0.35
+        obj.BorderSizePixel = 0
+        obj.Active = true
+        obj.Parent = gui
+        return obj
+    end)
+
+    if okCG and cg then
+        overlay = cg
+        useCanvasGroup = true
+    else
+        local fr = Instance.new("Frame")
+        fr.Name = "Loading"
+        fr.Size = UDim2.fromScale(1, 1)
+        fr.BackgroundColor3 = BLACK
+        fr.BackgroundTransparency = 0.35
+        fr.BorderSizePixel = 0
+        fr.Active = true
+        fr.Parent = gui
+        overlay = fr
+    end
 
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2666,19 +2727,29 @@ local function playLoadingScreen()
     task.wait(0.2)
     if not gui.Parent then return end
 
-    local tween = TweenService:Create(
-        overlay,
-        TweenInfo.new(0.4),
-        {GroupTransparency = 1}
-    )
-
-    tween:Play()
-    tween.Completed:Wait()
+    if useCanvasGroup then
+        local ok, tween = pcall(function()
+            local t = TweenService:Create(
+                overlay,
+                TweenInfo.new(0.4),
+                {GroupTransparency = 1}
+            )
+            t:Play()
+            t.Completed:Wait()
+        end)
+        if not ok then
+            task.wait(0.4)
+        end
+    else
+        task.wait(0.4)
+    end
 
     overlay:Destroy()
     root.Visible = true
 end
 
-task.spawn(playLoadingScreen)
+task.spawn(function()
+    pcall(playLoadingScreen)
+end)
 
 print("[FortalezaHub] " .. VERSION .. " cargado")
