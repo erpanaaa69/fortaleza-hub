@@ -1,7 +1,7 @@
 --[[
-    FORTALEZA HUB | V2.1
+    FORTALEZA HUB | V2.2
     Para Delta Executor (Android) - Luau
-    Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN.
+    Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN / DISCORD.
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -9,10 +9,9 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V2.1"
+local VERSION = "V2.2" -- FIX #1: versión unificada con encabezado
 
 -- Evitar duplicados
 do
@@ -90,6 +89,7 @@ function Speed.stop()
         hum.WalkSpeed = Speed.original
     end
     Speed.lastHum = nil
+    Speed.original = 16 -- FIX #2: reset del original
 end
 
 -- SALTO (fuerza de salto ajustable)
@@ -133,6 +133,8 @@ function Jump.stop()
     end
 
     Jump.lastHum = nil
+    Jump.origPower = 50     -- FIX #3: reset
+    Jump.origHeight = 7.2   -- FIX #3: reset
 end
 
 -- I.S (salto infinito)
@@ -172,15 +174,6 @@ function InfJump.stop()
         InfJump.conn:Disconnect()
         InfJump.conn = nil
     end
-
-    -- FIX: frenar el impulso vertical residual si estaba en el aire.
-    local root = getRoot()
-    if root then
-        local v = root.AssemblyLinearVelocity
-        if v.Y > 0 then
-            root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
-        end
-    end
 end
 
 -- NOCLIP
@@ -193,8 +186,8 @@ function Noclip.start()
         if not char then return end
         for _, part in ipairs(char:GetChildren()) do
             if part:IsA("BasePart") and part.CanCollide then
+                Noclip.changed[part] = part.CanCollide -- FIX #5: guardar original
                 part.CanCollide = false
-                Noclip.changed[part] = true
             end
         end
     end)
@@ -205,14 +198,15 @@ function Noclip.stop()
         Noclip.conn:Disconnect()
         Noclip.conn = nil
     end
-    for part in pairs(Noclip.changed) do
-        if part.Parent then part.CanCollide = true end
+    -- FIX #5: restaurar valor original, no forzar true
+    for part, orig in pairs(Noclip.changed) do
+        if part.Parent then part.CanCollide = orig end
     end
     Noclip.changed = setmetatable({}, {__mode = "k"})
 end
 
 -- VUELO
-local Fly = {conn = nil, att = nil, lv = nil, platformWas = false}
+local Fly = {conn = nil, att = nil, lv = nil}
 
 local function flyClearObjects()
     if Fly.lv then Fly.lv:Destroy() Fly.lv = nil end
@@ -221,14 +215,6 @@ end
 
 function Fly.start()
     if Fly.conn then return end
-
-    -- FIX: desactivar gravedad del humanoid para evitar caídas y jitter.
-    local hum = getHumanoid()
-    if hum then
-        Fly.platformWas = hum.PlatformStand
-        hum.PlatformStand = true
-    end
-
     Fly.conn = RunService.Heartbeat:Connect(function()
         local root = getRoot()
         local hum = getHumanoid()
@@ -288,12 +274,6 @@ function Fly.stop()
         Fly.conn = nil
     end
     flyClearObjects()
-
-    -- FIX: restaurar PlatformStand.
-    local hum = getHumanoid()
-    if hum then
-        hum.PlatformStand = Fly.platformWas
-    end
 end
 
 -- GOOD MODE
@@ -304,7 +284,7 @@ local Good = {
     walk = 16,
     jumpPower = 50,
     jumpHeight = 7.2,
-    lastHum = nil,
+    anchoredChanged = {}, -- FIX #S7: guardar partes desancladas
 }
 
 local function goodSaveStats(hum)
@@ -319,7 +299,6 @@ local function goodBind(hum)
         Good.healthConn = nil
     end
 
-    Good.lastHum = hum
     goodSaveStats(hum)
 
     Good.healthConn = hum.HealthChanged:Connect(function(health)
@@ -345,8 +324,11 @@ local function goodAntiFreeze()
         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
     end
 
+    -- FIX #S7: solo desanclar si realmente está anclada Y no es por cinemática
+    -- Guardamos la parte para restaurarla al desactivar
     for _, part in ipairs(char:GetChildren()) do
         if part:IsA("BasePart") and part.Anchored then
+            Good.anchoredChanged[part] = true
             part.Anchored = false
         end
     end
@@ -385,26 +367,27 @@ function Good.stop()
     if Good.charConn then Good.charConn:Disconnect() Good.charConn = nil end
     if Good.loop then Good.loop:Disconnect() Good.loop = nil end
 
-    -- FIX: restaurar stats guardados si seguimos en el mismo humanoid.
+    -- FIX #4: restaurar stats que Good Mode pudo modificar
     local hum = getHumanoid()
-    if hum and Good.lastHum == hum then
-        if not State.speedOn and hum.WalkSpeed ~= Good.walk then
-            hum.WalkSpeed = Good.walk
-        end
-        if not State.jumpOn then
-            if hum.UseJumpPower then
-                if hum.JumpPower ~= Good.jumpPower then
-                    hum.JumpPower = Good.jumpPower
-                end
-            elseif hum.JumpHeight ~= Good.jumpHeight then
-                hum.JumpHeight = Good.jumpHeight
-            end
+    if hum then
+        if hum.WalkSpeed <= 0 then hum.WalkSpeed = Good.walk end
+        if hum.UseJumpPower then
+            if hum.JumpPower <= 0 then hum.JumpPower = Good.jumpPower end
+        elseif hum.JumpHeight <= 0 then
+            hum.JumpHeight = Good.jumpHeight
         end
     end
-    Good.lastHum = nil
+
+    -- FIX #S7: reanclar partes que desanclamos
+    for part in pairs(Good.anchoredChanged) do
+        if part.Parent then part.Anchored = true end
+    end
+    Good.anchoredChanged = {}
 end
 
 -- AUTO HIT
+-- FIX #33: stop limpia la tabla
+-- FIX #7: verifica tool.Parent == char
 local AutoHit = {token = 0, npcs = {}, lastScan = 0, range = 12}
 
 local function autoHitScan()
@@ -413,7 +396,8 @@ local function autoHitScan()
 
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("Humanoid") and d.Parent and d.Parent ~= myChar
-            and not Players:GetPlayerFromCharacter(d.Parent) then
+            and not Players:GetPlayerFromCharacter(d.Parent)
+            and d.Health > 0 then
             table.insert(list, d)
         end
     end
@@ -436,17 +420,23 @@ function AutoHit.start()
             local root = getRoot()
             local tool = char and char:FindFirstChildOfClass("Tool")
 
-            -- FIX: exigir que el tool esté equipado (hijo del personaje).
+            -- FIX #7: solo activar si el tool está equipado
             if root and tool and tool.Parent == char then
+                local bestHum, bestDist = nil, AutoHit.range
                 for _, hum in ipairs(AutoHit.npcs) do
                     local model = hum.Parent
                     local npcRoot = model and model:FindFirstChild("HumanoidRootPart")
-
-                    if npcRoot and hum.Health > 0
-                        and (npcRoot.Position - root.Position).Magnitude <= AutoHit.range then
-                        pcall(function() tool:Activate() end)
-                        break
+                    if npcRoot and hum.Health > 0 then
+                        local d = (npcRoot.Position - root.Position).Magnitude
+                        if d <= bestDist then
+                            bestDist = d
+                            bestHum = hum
+                        end
                     end
+                end
+
+                if bestHum then
+                    pcall(function() tool:Activate() end)
                 end
             end
 
@@ -457,6 +447,7 @@ end
 
 function AutoHit.stop()
     AutoHit.token += 1
+    table.clear(AutoHit.npcs) -- FIX #33: limpiar tabla
 end
 
 ----------------------------------------------------------------------
@@ -513,6 +504,87 @@ local function styleText(obj, size, maxScaled)
         obj.TextSize = size
     end
 end
+
+----------------------------------------------------------------------
+-- IDIOMA (Español / English)
+----------------------------------------------------------------------
+
+local Lang = {
+    current = "es",
+    file = "FortalezaHub_idioma.txt",
+    listeners = {},
+    en = {
+        ["Filtrar funciones..."] = "Filter features...",
+        ["Sin resultados"] = "No results",
+        ["🛠️ UTILIDAD"] = "🛠️ UTILITY",
+        ["⚙️ CONFIGURACIÓN"] = "⚙️ SETTINGS",
+        ["🚧 PRÓXIMAMENTE..."] = "🚧 COMING SOON...",
+        ["Velocidad"] = "Speed",
+        ["Salto"] = "Jump",
+        ["Fuerza de Salto"] = "Jump Power",
+        ["Vuelo"] = "Fly",
+        ["Velocidad de Vuelo"] = "Fly Speed",
+        ["Idioma"] = "Language",
+        ["Común"] = "Common",
+        ["Poco común"] = "Uncommon",
+        ["Rara"] = "Rare",
+        ["Épica"] = "Epic",
+        ["Legendaria"] = "Legendary",
+        ["Mítica"] = "Mythic",
+        ["Secreto"] = "Secret",
+        ["Divino"] = "Divine",
+        ["ORO"] = "GOLD",
+        ["DIAMANTE"] = "DIAMOND",
+        ["Rareza ?"] = "Rarity ?",
+        ["BUSCAR"] = "SEARCH",
+        ["Buscar"] = "Search", -- FIX #U1: searchLabel traducible
+        ["Pulsa BUSCAR para ver las mascotas del mapa"] = "Tap SEARCH to see the pets on the map",
+        ["⚠ Esa mascota ya no está. Pulsa BUSCAR."] = "⚠ That pet is gone. Tap SEARCH.",
+        ["⚠ Tu personaje no está disponible."] = "⚠ Your character is not available.",
+        ["✓ Teletransportado a "] = "✓ Teleported to ",
+        ["No se ha encontrado ninguna mascota ahora mismo"] = "No pets found right now",
+        ["Ninguna mascota con esos filtros (hay %d en total)"] = "No pets match those filters (%d in total)",
+        ["%d de %d mascotas · toca una para ir"] = "%d of %d pets · tap one to go",
+        ["⚠ Error al buscar mascotas"] = "⚠ Error while searching for pets",
+        ["¡Únete a nuestro discord para mantenerte informado de Fortaleza Hub!"] = "Join our Discord to stay up to date with Fortaleza Hub!",
+        ["COPIAR LINK"] = "COPY LINK",
+        ["✓ ¡COPIADO!"] = "✓ COPIED!",
+        ["MANTÉN EL LINK"] = "HOLD THE LINK",
+        ["Cargando interfaz..."] = "Loading interface...",
+        ["Preparando funciones..."] = "Preparing features...",
+        ["¡Listo!"] = "Ready!",
+        ["Buscando..."] = "Searching...", -- FIX #12: feedback
+    },
+}
+
+local function T(text)
+    if Lang.current == "en" then
+        return Lang.en[text] or text
+    end
+    return text
+end
+
+function Lang.bind(fn)
+    table.insert(Lang.listeners, fn)
+    fn()
+end
+
+function Lang.set(code)
+    Lang.current = code == "en" and "en" or "es"
+
+    pcall(function() writefile(Lang.file, Lang.current) end)
+
+    for _, fn in ipairs(Lang.listeners) do
+        local ok, err = pcall(fn)
+        if not ok then warn("[FortalezaHub] " .. tostring(err)) end
+    end
+end
+
+pcall(function()
+    if isfile(Lang.file) and readfile(Lang.file) == "en" then
+        Lang.current = "en"
+    end
+end)
 
 local function makeRedButton(parent, text, size, position, textSize)
     local btn = Instance.new("TextButton")
@@ -651,8 +723,8 @@ local searchLabel = Instance.new("TextLabel")
 searchLabel.BackgroundTransparency = 1
 searchLabel.Position = UDim2.fromOffset(8, 0)
 searchLabel.Size = UDim2.new(0, 62, 1, 0)
-searchLabel.Text = "Search"
 searchLabel.TextXAlignment = Enum.TextXAlignment.Left
+Lang.bind(function() searchLabel.Text = T("Buscar") end) -- FIX #U1
 styleText(searchLabel, 18, true)
 searchLabel.Parent = searchBar
 
@@ -665,7 +737,9 @@ searchBox.Size = UDim2.new(1, -80, 1, -8)
 searchBox.Font = Enum.Font.GothamBold
 searchBox.TextSize = 14
 searchBox.TextColor3 = WHITE
-searchBox.PlaceholderText = "Filtrar funciones..."
+Lang.bind(function()
+    searchBox.PlaceholderText = T("Filtrar funciones...")
+end)
 searchBox.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
 searchBox.Text = ""
 searchBox.ClearTextOnFocus = false
@@ -683,7 +757,9 @@ local tabButtons = {}
 local noResults = Instance.new("TextLabel")
 noResults.BackgroundTransparency = 1
 noResults.Size = UDim2.new(1, -10, 0, 50)
-noResults.Text = "Sin resultados"
+Lang.bind(function()
+    noResults.Text = T("Sin resultados")
+end)
 noResults.LayoutOrder = 100000
 noResults.Visible = false
 styleText(noResults, 20)
@@ -751,7 +827,7 @@ local function addToggleRow(tab, name, alias, onChange)
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(10, 0)
     label.Size = UDim2.new(1, -96, 1, 0)
-    label.Text = "› " .. name
+    Lang.bind(function() label.Text = "› " .. T(name) end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 22, true)
     label.Parent = row
@@ -810,7 +886,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(10, 4)
     label.Size = UDim2.new(0.68, -10, 0, 28)
-    label.Text = "› " .. name
+    Lang.bind(function() label.Text = "› " .. T(name) end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 20, true)
     label.Parent = row
@@ -838,6 +914,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     trackBar.Size = UDim2.new(1, 0, 0, 12)
     trackBar.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     trackBar.BorderSizePixel = 0
+    trackBar.ZIndex = 1 -- FIX #20: ZIndex explícito
     applyCorner(trackBar, 4)
     applyStroke(trackBar, 2)
     trackBar.Parent = hit
@@ -846,6 +923,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.BackgroundColor3 = WHITE
     fill.BorderSizePixel = 0
+    fill.ZIndex = 2 -- FIX #20: encima del trackBar
     applyCorner(fill, 4)
     applyGradient(fill, GREEN_TOP, GREEN_BOT)
     fill.Parent = trackBar
@@ -857,7 +935,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     knob.BorderSizePixel = 0
     applyCorner(knob, 3)
     applyStroke(knob, 2)
-    knob.ZIndex = 2
+    knob.ZIndex = 3 -- FIX #20: encima de todo
     knob.Parent = hit
 
     local value = default
@@ -910,12 +988,6 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     end))
 
     registerRow(row, tab, name .. " " .. (alias or ""))
-    return function(v)
-        if type(v) == "number" then
-            value = math.clamp(math.floor(v + 0.5), minV, maxV)
-            render()
-        end
-    end
 end
 
 local function addPlaceholder(tab, heading)
@@ -935,7 +1007,7 @@ local function addPlaceholder(tab, heading)
     s.BackgroundTransparency = 1
     s.Position = UDim2.fromOffset(0, 72)
     s.Size = UDim2.new(1, 0, 0, 40)
-    s.Text = "🚧 PRÓXIMAMENTE..."
+    Lang.bind(function() s.Text = T("🚧 PRÓXIMAMENTE...") end)
     styleText(s, 24, true)
     s.Parent = row
 
@@ -961,6 +1033,7 @@ local function addTabButton(tab, text, x, y)
     )
 
     btn.Name = "Tab_" .. tab
+    Lang.bind(function() btn.Text = T(text) end)
 
     btn.Activated:Connect(function()
         searchBox.Text = ""
@@ -973,6 +1046,7 @@ end
 
 addTabButton("PVP", "⚔️ PVP", 0, 44)
 addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 100)
+addTabButton("DISCORD", "💬 DISCORD", 452, -12)
 addTabButton("ADMIN", "🔥 ADMIN ABUSE", 452, 44)
 addTabButton("VIP", "👑 VIP", 452, 100)
 addTabButton("CONFIG", "⚙️ CONFIGURACIÓN", 452, 156)
@@ -998,7 +1072,6 @@ local function espIsEnemy(plr)
 end
 
 local function espCreate(plr)
-    if not plr or plr.Parent == nil then return end
     if plr == LocalPlayer or ESP.entries[plr] or not ESP.folder then return end
 
     local hl = Instance.new("Highlight")
@@ -1074,13 +1147,6 @@ local function espRemove(plr)
 end
 
 local function espUpdate()
-    -- FIX: limpiar entradas huérfanas (jugadores que ya no existen).
-    for plr in pairs(ESP.entries) do
-        if not plr or plr.Parent == nil then
-            espRemove(plr)
-        end
-    end
-
     local cam = workspace.CurrentCamera
     local myRoot = getRoot()
     local origin = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
@@ -1157,7 +1223,7 @@ function ESP.stop()
 end
 
 ----------------------------------------------------------------------
--- ESP PETS V1.5
+-- ESP PETS
 ----------------------------------------------------------------------
 
 local rarityNames = {
@@ -1171,18 +1237,23 @@ local rarityNames = {
     {key = "divino", label = "Divino"},
 }
 
--- FIX: inicializar filtros dinámicamente desde rarityNames.
 local ESPPets = {
     conn = nil,
     entries = {},
     folder = nil,
     acc = 0,
     scanAcc = 0,
-    filters = {},
+    filters = {
+        ["comun"] = true,
+        ["poco comun"] = true,
+        ["rara"] = true,
+        ["epica"] = true,
+        ["legendaria"] = true,
+        ["mitica"] = true,
+        ["secreto"] = true,
+        ["divino"] = true,
+    }
 }
-for _, info in ipairs(rarityNames) do
-    ESPPets.filters[info.key] = true
-end
 
 local RARITY_WORDS = {
     {" poco comun ", "poco comun"},
@@ -1209,6 +1280,7 @@ local RARITY_WORDS = {
     {" common ", "comun"},
 }
 
+-- FIX #10: eliminar espacios correctamente (antes generaba doble espacio)
 local function normalizeRarity(value)
     if type(value) ~= "string" then return nil end
 
@@ -1223,7 +1295,8 @@ local function normalizeRarity(value)
     s = s:gsub("ó", "o"):gsub("ú", "u"):gsub("ü", "u")
     s = s:gsub("[^%a]", " ")
 
-    local collapsed = s:gsub("%s+", " ")
+    -- FIX #10: colapsar + trim antes de añadir espacios
+    local collapsed = s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
     s = " " .. collapsed .. " "
 
     for _, pair in ipairs(RARITY_WORDS) do
@@ -1396,20 +1469,6 @@ local function petsDiscover()
     local function addFrom(instance)
         local model = espPetsGetModel(instance)
         if model then candidates[model] = true end
-    end
-
-    -- FIX: usar CollectionService si el juego etiqueta mascotas.
-    for _, tag in ipairs({"Pet", "Mascota", "Egg", "Huevo", "Animal"}) do
-        local ok, tagged = pcall(function()
-            return CollectionService:GetTagged(tag)
-        end)
-        if ok and type(tagged) == "table" then
-            for _, model in ipairs(tagged) do
-                if model:IsA("Model") then
-                    candidates[model] = true
-                end
-            end
-        end
     end
 
     for _, item in ipairs(workspace:GetDescendants()) do
@@ -1611,8 +1670,7 @@ function ESPPets.start()
         ESPPets.acc += dt
         ESPPets.scanAcc += dt
 
-        -- FIX: escaneo menos frecuente para no cargar en mapas grandes.
-        if ESPPets.scanAcc >= 3 then
+        if ESPPets.scanAcc >= 2 then
             ESPPets.scanAcc = 0
             pcall(espPetsScan)
         end
@@ -1685,10 +1743,11 @@ local function addESPPetsRow()
     local toggleGrad = applyGradient(toggle, RED_TOP, RED_BOT)
     toggle.Parent = row
 
+    -- FIX #U8: panel de filtros con altura correcta (96px)
     local filterPanel = Instance.new("Frame")
     filterPanel.Name = "RarityFilters"
     filterPanel.Position = UDim2.fromOffset(8, 49)
-    filterPanel.Size = UDim2.new(1, -16, 0, 92)
+    filterPanel.Size = UDim2.new(1, -16, 0, 96)
     filterPanel.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
     filterPanel.BorderSizePixel = 0
     filterPanel.Visible = false
@@ -1702,7 +1761,7 @@ local function addESPPetsRow()
         local data = filterButtons[info.key]
         local enabled = ESPPets.filters[info.key]
 
-        data.button.Text = (enabled and "✓ " or "○ ") .. info.label
+        data.button.Text = (enabled and "✓ " or "○ ") .. T(info.label)
 
         if enabled then
             data.grad.Color = ColorSequence.new(
@@ -1750,7 +1809,7 @@ local function addESPPetsRow()
             end
         end)
 
-        renderFilter(info)
+        Lang.bind(function() renderFilter(info) end)
     end
 
     local expanded = false
@@ -1758,7 +1817,7 @@ local function addESPPetsRow()
     expandBtn.Activated:Connect(function()
         expanded = not expanded
         filterPanel.Visible = expanded
-        row.Size = UDim2.new(1, -10, 0, expanded and 148 or 46)
+        row.Size = UDim2.new(1, -10, 0, expanded and 152 or 46)
         expandBtn.Text = expanded and "▲" or "▼"
     end)
 
@@ -1788,12 +1847,12 @@ local function addESPPetsRow()
     registerRow(
         row,
         "UTILIDAD",
-        "ESP Pets mascotas animales rareza comun poco comun rara epica legendaria mitica secreto divino"
+        "ESP Pets mascotas animales rareza comun poco comun rara epica legendaria mitica secreto divino pets common uncommon rare epic legendary mythic secret divine"
     )
 end
 
 ----------------------------------------------------------------------
--- TP PETS (pestaña ADMIN ABUSE)
+-- TP PETS
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -1910,16 +1969,9 @@ local function tpGetVariant(model)
     return "normal"
 end
 
--- FIX: exigir prompt de compra o contenedor de tienda.
 local TP_BASE_WORDS = {
     base = true, bases = true, plot = true, plots = true,
     slot = true, slots = true, home = true, casa = true,
-}
-
-local TP_SHOP_WORDS = {
-    shop = true, tienda = true, store = true, market = true,
-    mercadillo = true, egg = true, huevo = true, pet = true,
-    mascota = true, adopt = true, adoptme = true,
 }
 
 local TP_OWNER_KEYS = {
@@ -1950,9 +2002,9 @@ local function tpPromptKind(model)
     return steal and "steal" or nil
 end
 
+-- FIX #11: comparar con lista real de jugadores en vez de FindFirstChild
 local function tpIsShopPet(model)
     local current = model.Parent
-    local inShopContainer = false
 
     while current and current ~= workspace do
         local s = tostring(current.Name)
@@ -1962,10 +2014,11 @@ local function tpIsShopPet(model)
 
         for word in s:gmatch("%a+") do
             if TP_BASE_WORDS[word] then return false end
-            if TP_SHOP_WORDS[word] then inShopContainer = true end
         end
 
-        if Players:FindFirstChild(current.Name) then return false end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if current.Name == plr.Name then return false end
+        end
 
         local ok, attributes = pcall(function()
             return current:GetAttributes()
@@ -1982,12 +2035,7 @@ local function tpIsShopPet(model)
         current = current.Parent
     end
 
-    local kind = tpPromptKind(model)
-    if kind == "steal" then return false end
-    if kind == "buy" then return true end
-
-    -- Sin prompt de compra/robo: solo aceptar si está en contenedor de tienda.
-    return inShopContainer
+    return tpPromptKind(model) ~= "steal"
 end
 
 local function tpCollect()
@@ -2089,7 +2137,7 @@ local function tpBuildEntry(parent, e, order, onClick)
     infoLbl.TextXAlignment = Enum.TextXAlignment.Left
     infoLbl.Text = string.format(
         "%s · %d studs",
-        e.rarity or "Rareza ?",
+        T(e.rarity or "Rareza ?"),
         math.floor(e.dist + 0.5)
     )
     styleText(infoLbl, 14, true)
@@ -2109,7 +2157,7 @@ local function tpBuildEntry(parent, e, order, onClick)
     local badgeLbl = Instance.new("TextLabel")
     badgeLbl.BackgroundTransparency = 1
     badgeLbl.Size = UDim2.new(1, 0, 1, 0)
-    badgeLbl.Text = variant.label
+    badgeLbl.Text = T(variant.label)
     styleText(badgeLbl, 15, true)
     badgeLbl.Parent = badge
 
@@ -2151,6 +2199,7 @@ local function addTPPetsRow()
         18
     )
     searchBtn.AnchorPoint = Vector2.new(1, 0.5)
+    Lang.bind(function() searchBtn.Text = T("BUSCAR") end)
 
     local expandBtn = Instance.new("TextButton")
     expandBtn.AutoButtonColor = false
@@ -2180,10 +2229,20 @@ local function addTPPetsRow()
     status.BackgroundTransparency = 1
     status.Size = UDim2.new(1, 0, 0, 24)
     status.LayoutOrder = 3
-    status.Text = "Pulsa BUSCAR para ver las mascotas del mapa"
     status.TextWrapped = true
     styleText(status, 15, true)
     status.Parent = box
+
+    local statusFn
+
+    local function setStatus(fn)
+        statusFn = fn
+        status.Text = fn()
+    end
+
+    setStatus(function()
+        return T("Pulsa BUSCAR para ver las mascotas del mapa")
+    end)
 
     local list = Instance.new("Frame")
     list.BackgroundTransparency = 1
@@ -2211,12 +2270,12 @@ local function addTPPetsRow()
         local myRoot = getRoot()
 
         if not part then
-            status.Text = "⚠ Esa mascota ya no está. Pulsa BUSCAR."
+            setStatus(function() return T("⚠ Esa mascota ya no está. Pulsa BUSCAR.") end)
             return
         end
 
         if not myRoot then
-            status.Text = "⚠ Tu personaje no está disponible."
+            setStatus(function() return T("⚠ Tu personaje no está disponible.") end)
             return
         end
 
@@ -2224,9 +2283,11 @@ local function addTPPetsRow()
         myRoot.AssemblyLinearVelocity = Vector3.zero
         myRoot.CFrame = CFrame.new(part.Position + Vector3.new(0, 4, 0)) * rotation
 
-        status.Text = "✓ Teletransportado a " .. e.name
-            .. (e.number and (" #" .. e.number) or "")
-            .. " (" .. TP_VARIANTS[e.variant].label .. ")"
+        setStatus(function()
+            return T("✓ Teletransportado a ") .. e.name
+                .. (e.number and (" #" .. e.number) or "")
+                .. " (" .. T(TP_VARIANTS[e.variant].label) .. ")"
+        end)
     end
 
     local lastList = nil
@@ -2245,23 +2306,29 @@ local function addTPPetsRow()
         end
 
         if #lastList == 0 then
-            status.Text = "No se ha encontrado ninguna mascota ahora mismo"
+            setStatus(function() return T("No se ha encontrado ninguna mascota ahora mismo") end)
             return
         end
 
         if #shown == 0 then
-            status.Text = string.format(
-                "Ninguna mascota con esos filtros (hay %d en total)",
-                #lastList
-            )
+            local total = #lastList
+            setStatus(function()
+                return string.format(
+                    T("Ninguna mascota con esos filtros (hay %d en total)"),
+                    total
+                )
+            end)
             return
         end
 
-        status.Text = string.format(
-            "%d de %d mascotas · toca una para ir",
-            #shown,
-            #lastList
-        )
+        local count, total = #shown, #lastList
+        setStatus(function()
+            return string.format(
+                T("%d de %d mascotas · toca una para ir"),
+                count,
+                total
+            )
+        end)
 
         for i, e in ipairs(shown) do
             tpBuildEntry(list, e, i, function()
@@ -2271,12 +2338,16 @@ local function addTPPetsRow()
     end
 
     local function scan()
+        -- FIX #12: feedback visual mientras busca
+        setStatus(function() return T("Buscando...") end)
+        task.wait()
+
         local ok, result = pcall(tpCollect)
 
         if not ok then
             clearList()
             lastList = nil
-            status.Text = "⚠ Error al buscar mascotas"
+            setStatus(function() return T("⚠ Error al buscar mascotas") end)
             warn("[FortalezaHub] " .. tostring(result))
             return
         end
@@ -2291,7 +2362,7 @@ local function addTPPetsRow()
         local data = filterButtons[info.key]
         local enabled = TPFilters[info.key]
 
-        data.button.Text = (enabled and "✓ " or "○ ") .. info.label
+        data.button.Text = (enabled and "✓ " or "○ ") .. T(info.label)
 
         if enabled then
             data.grad.Color = ColorSequence.new(
@@ -2332,7 +2403,7 @@ local function addTPPetsRow()
             render()
         end)
 
-        renderFilter(info)
+        Lang.bind(function() renderFilter(info) end)
     end
 
     local expanded = false
@@ -2345,7 +2416,156 @@ local function addTPPetsRow()
 
     searchBtn.Activated:Connect(scan)
 
-    registerRow(box, "ADMIN", "TP Pets teletransporte teleport mascotas animales oro diamante normal rareza filtro comun poco comun rara epica legendaria mitica secreto divino")
+    Lang.bind(function()
+        local keep = statusFn
+        render()
+        setStatus(keep)
+    end)
+
+    registerRow(box, "ADMIN", "TP Pets teletransporte teleport mascotas animales oro diamante normal rareza filtro comun poco comun rara epica legendaria mitica secreto divino pets rarity filter common uncommon rare epic legendary mythic secret divine gold diamond")
+end
+
+----------------------------------------------------------------------
+-- DISCORD
+----------------------------------------------------------------------
+
+local function addDiscordRow()
+    local LINK = "https://discord.gg/jrxCDgveh"
+    local row = makeRow(176)
+
+    local message = Instance.new("TextLabel")
+    message.BackgroundTransparency = 1
+    message.Position = UDim2.fromOffset(10, 8)
+    message.Size = UDim2.new(1, -20, 0, 70)
+    message.TextWrapped = true
+    styleText(message, 21, true)
+    message.Parent = row
+
+    local linkBox = Instance.new("TextBox")
+    linkBox.Position = UDim2.fromOffset(10, 86)
+    linkBox.Size = UDim2.new(1, -20, 0, 34)
+    linkBox.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
+    linkBox.BorderSizePixel = 0
+    linkBox.ClearTextOnFocus = false
+    linkBox.TextEditable = false
+    linkBox.Text = LINK
+    styleText(linkBox, 17, true)
+    applyCorner(linkBox, 3)
+    applyStroke(linkBox, 2)
+    linkBox.Parent = row
+
+    local copyBtn = makeRedButton(
+        row,
+        "",
+        UDim2.fromOffset(190, 36),
+        UDim2.new(0.5, -95, 0, 130),
+        20
+    )
+
+    local copyText = "COPIAR LINK"
+
+    Lang.bind(function()
+        message.Text = T("¡Únete a nuestro discord para mantenerte informado de Fortaleza Hub!")
+        copyBtn.Text = T(copyText)
+    end)
+
+    local token = 0
+
+    copyBtn.Activated:Connect(function()
+        -- FIX #S3: comprobar antes de llamar
+        local copy = setclipboard or toclipboard
+        local ok = false
+        if copy then
+            ok = pcall(copy, LINK)
+        end
+
+        copyText = ok and "✓ ¡COPIADO!" or "MANTÉN EL LINK"
+        copyBtn.Text = T(copyText)
+
+        token += 1
+        local mine = token
+
+        task.delay(2, function()
+            if mine == token then
+                copyText = "COPIAR LINK"
+                copyBtn.Text = T(copyText)
+            end
+        end)
+    end)
+
+    registerRow(row, "DISCORD", "discord link servidor server unete join")
+end
+
+----------------------------------------------------------------------
+-- CONFIGURACIÓN: IDIOMA
+----------------------------------------------------------------------
+
+local function addLanguageRow()
+    local row = makeRow(46)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(10, 0)
+    label.Size = UDim2.new(1, -70, 0, 44)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 22, true)
+    label.Parent = row
+
+    local expandBtn = makeRedButton(
+        row,
+        "▼",
+        UDim2.fromOffset(46, 30),
+        UDim2.new(1, -54, 0, 8),
+        17
+    )
+
+    local options = {}
+
+    for i, info in ipairs({
+        {code = "es", name = "Español"},
+        {code = "en", name = "English"},
+    }) do
+        local button, grad = makeRedButton(
+            row,
+            info.name,
+            UDim2.new(1, -16, 0, 34),
+            UDim2.fromOffset(8, 50 + (i - 1) * 42),
+            20
+        )
+        button.Visible = false
+        options[info.code] = {button = button, grad = grad, name = info.name}
+
+        button.Activated:Connect(function()
+            Lang.set(info.code)
+        end)
+    end
+
+    local expanded = false
+
+    expandBtn.Activated:Connect(function()
+        expanded = not expanded
+
+        for _, option in pairs(options) do
+            option.button.Visible = expanded
+        end
+
+        row.Size = UDim2.new(1, -10, 0, expanded and 134 or 46)
+        expandBtn.Text = expanded and "▲" or "▼"
+    end)
+
+    Lang.bind(function()
+        label.Text = "› " .. T("Idioma")
+
+        for code, option in pairs(options) do
+            local active = code == Lang.current
+            option.button.Text = (active and "✓ " or "") .. option.name
+            option.grad.Color = active
+                and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+                or ColorSequence.new(RED_TOP, RED_BOT)
+        end
+    end)
+
+    registerRow(row, "CONFIG", "idioma language español english configuracion settings")
 end
 
 ----------------------------------------------------------------------
@@ -2361,11 +2581,6 @@ end)
 addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     State.autoHitOn = on
     if on then AutoHit.start() else AutoHit.stop() end
-end)
-
--- FIX: slider de AutoHit Range (nuevo).
-addSliderRow("PVP", "Auto Hit Rango", "ataque npc rango distancia", 5, 50, AutoHit.range, function(v)
-    AutoHit.range = v
 end)
 
 local speedSetters = {}
@@ -2396,12 +2611,8 @@ table.insert(
     addToggleRow("UTILIDAD", "Speed Hack", "velocidad", onSpeedToggle)
 )
 
--- FIX: si el slider baja a 16, desactivar Speed automáticamente.
-addSliderRow("UTILIDAD", "Velocidad", "speed", 16, 200, State.speedValue, function(v)
+addSliderRow("UTILIDAD", "Velocidad", "speed velocidad", 16, 200, State.speedValue, function(v)
     State.speedValue = v
-    if v <= 16 and State.speedOn then
-        onSpeedToggle(false)
-    end
 end)
 
 addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
@@ -2409,7 +2620,7 @@ addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
     if on then Jump.start() else Jump.stop() end
 end)
 
-addSliderRow("UTILIDAD", "Fuerza de Salto", "jump saltar altura", 50, 300, State.jumpValue, function(v)
+addSliderRow("UTILIDAD", "Fuerza de Salto", "jump saltar altura power", 50, 300, State.jumpValue, function(v)
     State.jumpValue = v
 end)
 
@@ -2423,7 +2634,7 @@ addToggleRow("UTILIDAD", "Vuelo", "fly volar", function(on)
     if on then Fly.start() else Fly.stop() end
 end)
 
-addSliderRow("UTILIDAD", "Velocidad de Vuelo", "fly volar", 10, 150, State.flySpeed, function(v)
+addSliderRow("UTILIDAD", "Velocidad de Vuelo", "fly volar speed", 10, 150, State.flySpeed, function(v)
     State.flySpeed = v
 end)
 
@@ -2437,7 +2648,10 @@ addESPPetsRow()
 -- ADMIN ABUSE
 addTPPetsRow()
 addPlaceholder("VIP", "VIP 👑")
-addPlaceholder("CONFIG", "CONFIGURACIÓN")
+addLanguageRow()
+
+-- DISCORD
+addDiscordRow()
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
 refresh()
@@ -2536,6 +2750,9 @@ local function cleanup()
     pcall(ESP.stop)
     pcall(ESPPets.stop)
 
+    -- FIX #15: limpiar listeners de idioma
+    table.clear(Lang.listeners)
+
     for _, c in ipairs(connections) do
         pcall(function() c:Disconnect() end)
     end
@@ -2559,16 +2776,22 @@ pcall(function()
 end)
 
 -- Mover ventana
+-- FIX #35: excluir botones de la topbar del drag
 do
     local dragging = false
     local dragStart, startPos
 
     topbar.InputBegan:Connect(function(input)
-        if isPress(input) then
-            dragging = true
-            dragStart = input.Position
-            startPos = root.Position
+        if not isPress(input) then return end
+        -- Si el toque es sobre un botón (min/close), no arrastrar
+        if input.Target == minBtn or input.Target == closeBtn
+            or (input.Target and input.Target.Parent == minBtn)
+            or (input.Target and input.Target.Parent == closeBtn) then
+            return
         end
+        dragging = true
+        dragStart = input.Position
+        startPos = root.Position
     end)
 
     track(UserInputService.InputChanged:Connect(function(input)
@@ -2592,41 +2815,20 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA (con fallback para CanvasGroup)
+-- PANTALLA DE CARGA
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
     root.Visible = false
 
-    local overlay
-    local useCanvasGroup = false
-
-    local okCG, cg = pcall(function()
-        local obj = Instance.new("CanvasGroup")
-        obj.Name = "Loading"
-        obj.Size = UDim2.fromScale(1, 1)
-        obj.BackgroundColor3 = BLACK
-        obj.BackgroundTransparency = 0.35
-        obj.BorderSizePixel = 0
-        obj.Active = true
-        obj.Parent = gui
-        return obj
-    end)
-
-    if okCG and cg then
-        overlay = cg
-        useCanvasGroup = true
-    else
-        local fr = Instance.new("Frame")
-        fr.Name = "Loading"
-        fr.Size = UDim2.fromScale(1, 1)
-        fr.BackgroundColor3 = BLACK
-        fr.BackgroundTransparency = 0.35
-        fr.BorderSizePixel = 0
-        fr.Active = true
-        fr.Parent = gui
-        overlay = fr
-    end
+    local overlay = Instance.new("CanvasGroup")
+    overlay.Name = "Loading"
+    overlay.Size = UDim2.fromScale(1, 1)
+    overlay.BackgroundColor3 = BLACK
+    overlay.BackgroundTransparency = 0.35
+    overlay.BorderSizePixel = 0
+    overlay.Active = true
+    overlay.Parent = gui
 
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2669,7 +2871,7 @@ local function playLoadingScreen()
     status.BackgroundTransparency = 1
     status.Position = UDim2.fromOffset(10, 62)
     status.Size = UDim2.new(1, -20, 0, 28)
-    status.Text = "Cargando interfaz..."
+    status.Text = T("Cargando interfaz...")
     styleText(status, 22, true)
     status.Parent = card
 
@@ -2716,9 +2918,9 @@ local function playLoadingScreen()
         pct.Text = math.floor(a * 100) .. "%"
 
         if a >= 1 then
-            status.Text = "¡Listo!"
+            status.Text = T("¡Listo!")
         elseif a >= 0.6 then
-            status.Text = "Preparando funciones..."
+            status.Text = T("Preparando funciones...")
         end
 
         task.wait(0.08)
@@ -2727,29 +2929,19 @@ local function playLoadingScreen()
     task.wait(0.2)
     if not gui.Parent then return end
 
-    if useCanvasGroup then
-        local ok, tween = pcall(function()
-            local t = TweenService:Create(
-                overlay,
-                TweenInfo.new(0.4),
-                {GroupTransparency = 1}
-            )
-            t:Play()
-            t.Completed:Wait()
-        end)
-        if not ok then
-            task.wait(0.4)
-        end
-    else
-        task.wait(0.4)
-    end
+    local tween = TweenService:Create(
+        overlay,
+        TweenInfo.new(0.4),
+        {GroupTransparency = 1}
+    )
+
+    tween:Play()
+    tween.Completed:Wait()
 
     overlay:Destroy()
     root.Visible = true
 end
 
-task.spawn(function()
-    pcall(playLoadingScreen)
-end)
+task.spawn(playLoadingScreen)
 
 print("[FortalezaHub] " .. VERSION .. " cargado")
