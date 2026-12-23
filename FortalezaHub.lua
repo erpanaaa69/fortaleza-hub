@@ -1,5 +1,5 @@
 --[[
-    FORTALEZA HUB | V2.4
+    FORTALEZA HUB | V2.5
     Para Delta Executor (Android) - Luau
     Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN / DISCORD.
     Uso previsto: SOLO entornos propios, privados o autorizados.
@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V2.4"
+local VERSION = "V2.5"
 
 -- Evitar duplicados
 do
@@ -55,10 +55,10 @@ local State = {
     flySpeed = 50,
     espOn = false,
     espPetsOn = false,
-    tpAllOn = false,
+    allTradeOn = false,
     speedTimerOn = false,
-    speedTimerValue = 2,     -- cada cuánto se para (0.5 - 5s)
-    speedStopDuration = 1,   -- cuánto tiempo está parado (0.5 - 5s) = Auto Speed
+    speedTimerValue = 2,
+    speedStopDuration = 1,
 }
 
 ----------------------------------------------------------------------
@@ -97,7 +97,6 @@ function Speed.stop()
 end
 
 -- TIMER DE SPEED HACK
--- Quita Speed Hack cada X segundos, lo deja parado Y segundos, y lo vuelve a poner.
 local SpeedTimer = {
     token = 0,
     active = false,
@@ -112,14 +111,12 @@ function SpeedTimer.start()
 
     task.spawn(function()
         while SpeedTimer.token == myToken and State.speedTimerOn and State.speedOn do
-            -- 1) Esperar X segundos con Speed Hack activo
             task.wait(State.speedTimerValue)
 
             if SpeedTimer.token ~= myToken or not State.speedTimerOn or not State.speedOn then
                 break
             end
 
-            -- 2) Parar: quitar Speed Hack
             if Speed.conn then
                 Speed.conn:Disconnect()
                 Speed.conn = nil
@@ -132,14 +129,12 @@ function SpeedTimer.start()
             Speed.lastHum = nil
             Speed.original = 16
 
-            -- 3) Esperar Y segundos (Auto Speed = duración del parón)
             task.wait(State.speedStopDuration)
 
             if SpeedTimer.token ~= myToken or not State.speedTimerOn or not State.speedOn then
                 break
             end
 
-            -- 4) Volver a aplicar Speed Hack
             Speed.start()
         end
 
@@ -197,7 +192,7 @@ function Jump.stop()
     Jump.origHeight = 7.2
 end
 
--- I.S (salto infinito)
+-- I.S
 local InfJump = {conn = nil, last = 0}
 
 function InfJump.start()
@@ -627,9 +622,7 @@ local Lang = {
         ["Buscando..."] = "Searching...",
         ["Tiempo de Velocidad"] = "Speed Time",
         ["Auto Speed"] = "Auto Speed",
-        ["TP All"] = "TP All",
-        ["✓ TP All aplicado"] = "✓ TP All applied",
-        ["⚠ No hay jugadores"] = "⚠ No players",
+        ["All Trade"] = "All Trade",
     },
 }
 
@@ -2566,83 +2559,139 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP ALL (VIP)
+-- ALL TRADE (VIP)
 ----------------------------------------------------------------------
 
-local TPAll = {
+local AllTrade = {
     token = 0,
     active = false,
+    hookConnections = {},
 }
 
-local function tpAllOnce()
-    local myRoot = getRoot()
-    if not myRoot then return 0 end
-
-    local count = 0
-    local myPos = myRoot.Position
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-            if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
-                local offset = Vector3.new(
-                    math.random(-3, 3),
-                    0,
-                    math.random(-3, 3)
-                )
-                local target = myPos + offset
-
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-
-                local ok = pcall(function()
-                    char:PivotTo(CFrame.new(target))
-                end)
-
-                if not ok then
-                    local rot = hrp.CFrame - hrp.CFrame.Position
-                    hrp.CFrame = CFrame.new(target) * rot
-                end
-
-                task.defer(function()
-                    if hrp.Parent and hum.Health > 0 then
-                        pcall(function()
-                            char:PivotTo(CFrame.new(target))
-                        end)
-                        if hrp.Parent then
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                        end
-                    end
-                end)
-
-                count += 1
+-- Buscar todos los RemoteEvents/RemoteFunctions relacionados con trade
+local function findTradeRemotes()
+    local found = {}
+    for _, d in ipairs(game:GetDescendants()) do
+        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+            local name = string.lower(d.Name)
+            if name:find("trade") or name:find("accept")
+                or name:find("confirm") or name:find("offer")
+                or name:find("intercamb") then
+                table.insert(found, d)
             end
         end
     end
-
-    return count
+    return found
 end
 
-function TPAll.start()
-    TPAll.token += 1
-    local myToken = TPAll.token
-    TPAll.active = true
+-- Hookear todos los remotes de trade para loggear lo que se envía
+local function hookTradeRemotes()
+    local remotes = findTradeRemotes()
+    print("[AllTrade] Remotes encontrados: " .. #remotes)
 
-    task.spawn(function()
-        while TPAll.token == myToken and State.tpAllOn do
-            pcall(tpAllOnce)
-            task.wait(0.15)
+    for _, remote in ipairs(remotes) do
+        print("[AllTrade]   - " .. remote:GetFullName() .. " (" .. remote.ClassName .. ")")
+
+        -- Hook OnClientEvent
+        if remote:IsA("RemoteEvent") then
+            local conn = remote.OnClientEvent:Connect(function(...)
+                local args = {...}
+                local argStr = ""
+                for i, v in ipairs(args) do
+                    argStr = argStr .. tostring(v) .. (i < #args and ", " or "")
+                end
+                print("[AllTrade] ONCLIENT " .. remote.Name .. " -> " .. argStr)
+            end)
+            table.insert(AllTrade.hookConnections, conn)
         end
-        TPAll.active = false
+    end
+
+    -- Buscar el RemoteEvent de FireServer del jugador
+    -- Estrategia: hookear el FireServer de todos los remotes de trade
+    -- para bloquear el nuestro cuando aceptemos
+    for _, remote in ipairs(remotes) do
+        if remote:IsA("RemoteEvent") then
+            local name = string.lower(remote.Name)
+            if name:find("accept") or name:find("confirm") then
+                -- Hookear FireServer para bloquear nuestro accept
+                -- ⚠️ Esto es el corazón del "trade scam"
+                local originalFire = remote.FireServer
+
+                remote.FireServer = function(self, ...)
+                    -- Si AllTrade está activo, NO enviamos el accept al servidor
+                    if State.allTradeOn then
+                        print("[AllTrade] FireServer BLOQUEADO en " .. remote.Name)
+                        return
+                    end
+                    return originalFire(self, ...)
+                end
+
+                print("[AllTrade] Hookeado FireServer en " .. remote.Name)
+            end
+        end
+    end
+end
+
+-- Auto-aceptar UI: busca botones de "Aceptar" y los pulsa
+local function autoAcceptUI()
+    local function findAcceptButtons(parent)
+        local buttons = {}
+        for _, d in ipairs(parent:GetDescendants()) do
+            if d:IsA("TextButton") or d:IsA("ImageButton") then
+                local text = string.lower(d.Text or "")
+                if text:find("accept") or text:find("aceptar")
+                    or text:find("confirm") or text:find("confirmar") then
+                    table.insert(buttons, d)
+                end
+            end
+        end
+        return buttons
+    end
+
+    local roots = {}
+    pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+    pcall(function() table.insert(roots, LocalPlayer:WaitForChild("PlayerGui")) end)
+
+    for _, root in ipairs(roots) do
+        local buttons = findAcceptButtons(root)
+        for _, btn in ipairs(buttons) do
+            if btn.Visible and btn.Active then
+                pcall(function() btn.Activated:Fire() end)
+                print("[AllTrade] Auto-pulsado: " .. btn:GetFullName())
+            end
+        end
+    end
+end
+
+function AllTrade.start()
+    AllTrade.token += 1
+    local myToken = AllTrade.token
+    AllTrade.active = true
+
+    print("[AllTrade] INICIADO")
+
+    -- 1) Hookear remotes de trade
+    pcall(hookTradeRemotes)
+
+    -- 2) Auto-aceptar UI cada 0.3s
+    task.spawn(function()
+        while AllTrade.token == myToken and AllTrade.active and State.allTradeOn do
+            pcall(autoAcceptUI)
+            task.wait(0.3)
+        end
     end)
 end
 
-function TPAll.stop()
-    TPAll.token += 1
-    TPAll.active = false
+function AllTrade.stop()
+    AllTrade.token += 1
+    AllTrade.active = false
+
+    for _, conn in ipairs(AllTrade.hookConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(AllTrade.hookConnections)
+
+    print("[AllTrade] DETENIDO")
 end
 
 ----------------------------------------------------------------------
@@ -2788,7 +2837,7 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
--- SPEED HACK CON TIMER (feature 2)
+-- SPEED HACK CON TIMER
 ----------------------------------------------------------------------
 
 local function addSpeedHackRowWithTimer()
@@ -2817,7 +2866,6 @@ local function addSpeedHackRowWithTimer()
     local grad = applyGradient(btn, RED_TOP, RED_BOT)
     btn.Parent = row
 
-    -- Timer row
     local timerRow = makeRow(46)
     timerRow.Visible = false
 
@@ -2844,7 +2892,6 @@ local function addSpeedHackRowWithTimer()
     local timerGrad = applyGradient(timerBtn, RED_TOP, RED_BOT)
     timerBtn.Parent = timerRow
 
-    -- Slider: Tiempo de Velocidad (cada cuánto se para)
     local sliderRow = makeRow(70)
     sliderRow.Visible = false
 
@@ -2955,7 +3002,6 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    -- Slider: Auto Speed (duración del parón, 0.5 - 5.0s)
     local autoSliderRow = makeRow(70)
     autoSliderRow.Visible = false
 
@@ -3066,7 +3112,6 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    -- Lógica del toggle principal
     local speedOn = false
 
     local function updateTimerVisibility()
@@ -3201,15 +3246,15 @@ addESPPetsRow()
 -- ADMIN ABUSE
 addTPPetsRow()
 
--- VIP
-local function addVIPRow()
+-- VIP: All Trade (TP All quitado)
+local function addAllTradeRow()
     local row = makeRow(46)
 
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(10, 0)
     label.Size = UDim2.new(1, -96, 1, 0)
-    Lang.bind(function() label.Text = "› " .. T("TP All") end)
+    Lang.bind(function() label.Text = "› " .. T("All Trade") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 22, true)
     label.Parent = row
@@ -3237,20 +3282,12 @@ local function addVIPRow()
             and ColorSequence.new(GREEN_TOP, GREEN_BOT)
             or ColorSequence.new(RED_TOP, RED_BOT)
 
-        State.tpAllOn = on
+        State.allTradeOn = on
 
         if on then
-            local count = tpAllOnce()
-            if count == 0 then
-                on = false
-                btn.Text = "OFF"
-                grad.Color = ColorSequence.new(RED_TOP, RED_BOT)
-                State.tpAllOn = false
-                return
-            end
-            TPAll.start()
+            AllTrade.start()
         else
-            TPAll.stop()
+            AllTrade.stop()
         end
     end
 
@@ -3258,10 +3295,10 @@ local function addVIPRow()
         set(not on)
     end)
 
-    registerRow(row, "VIP", "TP All teletransporte jugadores todos teleport all players")
+    registerRow(row, "VIP", "All Trade trade scam aceptar auto accept trade intercambio")
 end
 
-addVIPRow()
+addAllTradeRow()
 addLanguageRow()
 
 addDiscordRow()
@@ -3352,7 +3389,7 @@ local function cleanup()
     State.flyOn = false
     State.espOn = false
     State.espPetsOn = false
-    State.tpAllOn = false
+    State.allTradeOn = false
     State.speedTimerOn = false
 
     pcall(Good.stop)
@@ -3365,7 +3402,7 @@ local function cleanup()
     pcall(Fly.stop)
     pcall(ESP.stop)
     pcall(ESPPets.stop)
-    pcall(TPAll.stop)
+    pcall(AllTrade.stop)
 
     table.clear(Lang.listeners)
 
