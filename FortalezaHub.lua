@@ -1,5 +1,5 @@
 --[[
-    FORTALEZA HUB | V2.2
+    FORTALEZA HUB | V2.3
     Para Delta Executor (Android) - Luau
     Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN / DISCORD.
     Uso previsto: SOLO entornos propios, privados o autorizados.
@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V2.2" -- FIX #1: versión unificada con encabezado
+local VERSION = "V2.3"
 
 -- Evitar duplicados
 do
@@ -55,6 +55,10 @@ local State = {
     flySpeed = 50,
     espOn = false,
     espPetsOn = false,
+    tpAllOn = false,
+    speedTimerOn = false,
+    speedTimerValue = 2,   -- segundos entre re-aplicaciones
+    speedTimerAutoOn = true,
 }
 
 ----------------------------------------------------------------------
@@ -89,10 +93,72 @@ function Speed.stop()
         hum.WalkSpeed = Speed.original
     end
     Speed.lastHum = nil
-    Speed.original = 16 -- FIX #2: reset del original
+    Speed.original = 16
 end
 
--- SALTO (fuerza de salto ajustable)
+-- TIMER DE SPEED HACK (feature 2)
+-- Quita el Speed Hack durante X segundos y lo vuelve a poner si está en AUTO.
+local SpeedTimer = {
+    conn = nil,
+    token = 0,
+    active = false,
+}
+
+function SpeedTimer.start()
+    if SpeedTimer.conn then return end
+    SpeedTimer.token += 1
+    local myToken = SpeedTimer.token
+
+    SpeedTimer.conn = RunService.Heartbeat:Connect(function()
+        if not State.speedTimerOn then return end
+        if SpeedTimer.active then return end
+
+        -- ciclo: espera X, quita, espera 0.2, vuelve a poner si AUTO
+        SpeedTimer.active = true
+        task.spawn(function()
+            while SpeedTimer.token == myToken and State.speedTimerOn do
+                task.wait(State.speedTimerValue)
+
+                if SpeedTimer.token ~= myToken or not State.speedTimerOn then break end
+
+                -- quitar speed
+                if Speed.conn then
+                    Speed.conn:Disconnect()
+                    Speed.conn = nil
+                end
+
+                -- restaurar velocidad original
+                local hum = getHumanoid()
+                if hum and Speed.lastHum == hum then
+                    hum.WalkSpeed = Speed.original
+                end
+                Speed.lastHum = nil
+                Speed.original = 16
+
+                task.wait(0.2)
+
+                if SpeedTimer.token ~= myToken or not State.speedTimerOn then break end
+
+                -- volver a aplicar si AUTO está ON
+                if State.speedTimerAutoOn and State.speedOn then
+                    Speed.start()
+                end
+            end
+            SpeedTimer.active = false
+        end)
+    end)
+end
+
+function SpeedTimer.stop()
+    SpeedTimer.token += 1
+    if SpeedTimer.conn then
+        SpeedTimer.conn:Disconnect()
+        SpeedTimer.conn = nil
+    end
+    SpeedTimer.active = false
+end
+
+-- SALTO
 local Jump = {conn = nil, lastHum = nil, origPower = 50, origHeight = 7.2}
 
 function Jump.start()
@@ -133,8 +199,8 @@ function Jump.stop()
     end
 
     Jump.lastHum = nil
-    Jump.origPower = 50     -- FIX #3: reset
-    Jump.origHeight = 7.2   -- FIX #3: reset
+    Jump.origPower = 50
+    Jump.origHeight = 7.2
 end
 
 -- I.S (salto infinito)
@@ -186,7 +252,7 @@ function Noclip.start()
         if not char then return end
         for _, part in ipairs(char:GetChildren()) do
             if part:IsA("BasePart") and part.CanCollide then
-                Noclip.changed[part] = part.CanCollide -- FIX #5: guardar original
+                Noclip.changed[part] = part.CanCollide
                 part.CanCollide = false
             end
         end
@@ -198,7 +264,6 @@ function Noclip.stop()
         Noclip.conn:Disconnect()
         Noclip.conn = nil
     end
-    -- FIX #5: restaurar valor original, no forzar true
     for part, orig in pairs(Noclip.changed) do
         if part.Parent then part.CanCollide = orig end
     end
@@ -284,7 +349,7 @@ local Good = {
     walk = 16,
     jumpPower = 50,
     jumpHeight = 7.2,
-    anchoredChanged = {}, -- FIX #S7: guardar partes desancladas
+    anchoredChanged = {},
 }
 
 local function goodSaveStats(hum)
@@ -324,8 +389,6 @@ local function goodAntiFreeze()
         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
     end
 
-    -- FIX #S7: solo desanclar si realmente está anclada Y no es por cinemática
-    -- Guardamos la parte para restaurarla al desactivar
     for _, part in ipairs(char:GetChildren()) do
         if part:IsA("BasePart") and part.Anchored then
             Good.anchoredChanged[part] = true
@@ -367,7 +430,6 @@ function Good.stop()
     if Good.charConn then Good.charConn:Disconnect() Good.charConn = nil end
     if Good.loop then Good.loop:Disconnect() Good.loop = nil end
 
-    -- FIX #4: restaurar stats que Good Mode pudo modificar
     local hum = getHumanoid()
     if hum then
         if hum.WalkSpeed <= 0 then hum.WalkSpeed = Good.walk end
@@ -378,17 +440,19 @@ function Good.stop()
         end
     end
 
-    -- FIX #S7: reanclar partes que desanclamos
     for part in pairs(Good.anchoredChanged) do
         if part.Parent then part.Anchored = true end
     end
     Good.anchoredChanged = {}
 end
 
--- AUTO HIT
--- FIX #33: stop limpia la tabla
--- FIX #7: verifica tool.Parent == char
-local AutoHit = {token = 0, npcs = {}, lastScan = 0, range = 12}
+-- AUTO HIT (feature 2: slider de rango + extensión)
+local AutoHit = {
+    token = 0,
+    npcs = {},
+    lastScan = 0,
+    range = 12,
+}
 
 local function autoHitScan()
     local list = {}
@@ -420,7 +484,6 @@ function AutoHit.start()
             local root = getRoot()
             local tool = char and char:FindFirstChildOfClass("Tool")
 
-            -- FIX #7: solo activar si el tool está equipado
             if root and tool and tool.Parent == char then
                 local bestHum, bestDist = nil, AutoHit.range
                 for _, hum in ipairs(AutoHit.npcs) do
@@ -436,18 +499,33 @@ function AutoHit.start()
                 end
 
                 if bestHum then
-                    pcall(function() tool:Activate() end)
+                    -- Extender alcance moviendo el Handle temporalmente
+                    local npcRoot = bestHum.Parent:FindFirstChild("HumanoidRootPart")
+                    local handle = tool:FindFirstChild("Handle")
+
+                    if handle and handle:IsA("BasePart") and npcRoot then
+                        local origCF = handle.CFrame
+                        local mid = root.Position:Lerp(npcRoot.Position, 0.5)
+                        handle.CFrame = CFrame.new(mid)
+                        pcall(function() tool:Activate() end)
+                        task.wait(0.05)
+                        if handle and handle.Parent then
+                            handle.CFrame = origCF
+                        end
+                    else
+                        pcall(function() tool:Activate() end)
+                    end
                 end
             end
 
-            task.wait(0.2)
+            task.wait(0.15)
         end
     end)
 end
 
 function AutoHit.stop()
     AutoHit.token += 1
-    table.clear(AutoHit.npcs) -- FIX #33: limpiar tabla
+    table.clear(AutoHit.npcs)
 end
 
 ----------------------------------------------------------------------
@@ -506,7 +584,7 @@ local function styleText(obj, size, maxScaled)
 end
 
 ----------------------------------------------------------------------
--- IDIOMA (Español / English)
+-- IDIOMA
 ----------------------------------------------------------------------
 
 local Lang = {
@@ -537,7 +615,7 @@ local Lang = {
         ["DIAMANTE"] = "DIAMOND",
         ["Rareza ?"] = "Rarity ?",
         ["BUSCAR"] = "SEARCH",
-        ["Buscar"] = "Search", -- FIX #U1: searchLabel traducible
+        ["Buscar"] = "Search",
         ["Pulsa BUSCAR para ver las mascotas del mapa"] = "Tap SEARCH to see the pets on the map",
         ["⚠ Esa mascota ya no está. Pulsa BUSCAR."] = "⚠ That pet is gone. Tap SEARCH.",
         ["⚠ Tu personaje no está disponible."] = "⚠ Your character is not available.",
@@ -553,7 +631,12 @@ local Lang = {
         ["Cargando interfaz..."] = "Loading interface...",
         ["Preparando funciones..."] = "Preparing features...",
         ["¡Listo!"] = "Ready!",
-        ["Buscando..."] = "Searching...", -- FIX #12: feedback
+        ["Buscando..."] = "Searching...",
+        ["Tiempo de Velocidad"] = "Speed Time",
+        ["Auto Speed"] = "Auto Speed",
+        ["TP All"] = "TP All",
+        ["✓ TP All aplicado"] = "✓ TP All applied",
+        ["⚠ No hay jugadores"] = "⚠ No players",
     },
 }
 
@@ -688,7 +771,6 @@ title.Parent = topbar
 local minBtn = makeRedButton(topbar, "-", UDim2.fromOffset(30, 28), UDim2.new(1, -70, 0, 4), 24)
 local closeBtn = makeRedButton(topbar, "X", UDim2.fromOffset(30, 28), UDim2.new(1, -36, 0, 4), 22)
 
--- Contenido
 local scroll = Instance.new("ScrollingFrame")
 scroll.Name = "Content"
 scroll.BackgroundTransparency = 1
@@ -707,7 +789,6 @@ listLayout.Padding = UDim.new(0, 6)
 listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 listLayout.Parent = scroll
 
--- Búsqueda
 local searchBar = Instance.new("Frame")
 searchBar.Name = "SearchBar"
 searchBar.Position = UDim2.fromOffset(118, PANEL_H + 4)
@@ -724,7 +805,7 @@ searchLabel.BackgroundTransparency = 1
 searchLabel.Position = UDim2.fromOffset(8, 0)
 searchLabel.Size = UDim2.new(0, 62, 1, 0)
 searchLabel.TextXAlignment = Enum.TextXAlignment.Left
-Lang.bind(function() searchLabel.Text = T("Buscar") end) -- FIX #U1
+Lang.bind(function() searchLabel.Text = T("Buscar") end)
 styleText(searchLabel, 18, true)
 searchLabel.Parent = searchBar
 
@@ -748,7 +829,6 @@ searchBox.Parent = searchBar
 applyCorner(searchBox, 3)
 applyStroke(searchBox, 2)
 
--- Filas y pestañas
 local rows = {}
 local rowOrder = 0
 local currentTab = "PVP"
@@ -879,7 +959,7 @@ local function isMove(input)
         or input.UserInputType == Enum.UserInputType.MouseMovement
 end
 
-local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
+local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, decimals)
     local row = makeRow(70)
 
     local label = Instance.new("TextLabel")
@@ -914,7 +994,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     trackBar.Size = UDim2.new(1, 0, 0, 12)
     trackBar.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     trackBar.BorderSizePixel = 0
-    trackBar.ZIndex = 1 -- FIX #20: ZIndex explícito
+    trackBar.ZIndex = 1
     applyCorner(trackBar, 4)
     applyStroke(trackBar, 2)
     trackBar.Parent = hit
@@ -923,7 +1003,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.BackgroundColor3 = WHITE
     fill.BorderSizePixel = 0
-    fill.ZIndex = 2 -- FIX #20: encima del trackBar
+    fill.ZIndex = 2
     applyCorner(fill, 4)
     applyGradient(fill, GREEN_TOP, GREEN_BOT)
     fill.Parent = trackBar
@@ -935,16 +1015,22 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
     knob.BorderSizePixel = 0
     applyCorner(knob, 3)
     applyStroke(knob, 2)
-    knob.ZIndex = 3 -- FIX #20: encima de todo
+    knob.ZIndex = 3
     knob.Parent = hit
 
     local value = default
+    local dec = decimals or 0
 
     local function render()
         local a = (value - minV) / (maxV - minV)
         fill.Size = UDim2.new(a, 0, 1, 0)
         knob.Position = UDim2.new(a, 0, 0.5, 0)
-        valueLabel.Text = tostring(value)
+
+        if dec > 0 then
+            valueLabel.Text = string.format("%." .. dec .. "f", value)
+        else
+            valueLabel.Text = tostring(math.floor(value + 0.5))
+        end
     end
 
     render()
@@ -954,7 +1040,15 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange)
         if w <= 0 then return end
 
         local a = math.clamp((x - hit.AbsolutePosition.X) / w, 0, 1)
-        local nv = math.floor(minV + a * (maxV - minV) + 0.5)
+        local raw = minV + a * (maxV - minV)
+        local nv
+
+        if dec > 0 then
+            local mult = 10 ^ dec
+            nv = math.floor(raw * mult + 0.5) / mult
+        else
+            nv = math.floor(raw + 0.5)
+        end
 
         if nv ~= value then
             value = nv
@@ -1243,6 +1337,7 @@ local ESPPets = {
     folder = nil,
     acc = 0,
     scanAcc = 0,
+    onlyShop = false,   -- feature 1: solo mascotas comprables
     filters = {
         ["comun"] = true,
         ["poco comun"] = true,
@@ -1280,7 +1375,6 @@ local RARITY_WORDS = {
     {" common ", "comun"},
 }
 
--- FIX #10: eliminar espacios correctamente (antes generaba doble espacio)
 local function normalizeRarity(value)
     if type(value) ~= "string" then return nil end
 
@@ -1295,7 +1389,6 @@ local function normalizeRarity(value)
     s = s:gsub("ó", "o"):gsub("ú", "u"):gsub("ü", "u")
     s = s:gsub("[^%a]", " ")
 
-    -- FIX #10: colapsar + trim antes de añadir espacios
     local collapsed = s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
     s = " " .. collapsed .. " "
 
@@ -1357,22 +1450,6 @@ local function espPetsGetRarity(model)
     end
 
     return result
-end
-
-local function espPetsIsAllowed(model)
-    local rarity = espPetsGetRarity(model)
-
-    if rarity then
-        return ESPPets.filters[rarity] == true
-    end
-
-    for _, info in ipairs(rarityNames) do
-        if not ESPPets.filters[info.key] then
-            return false
-        end
-    end
-
-    return true
 end
 
 local function espPetsGetModel(prompt)
@@ -1562,6 +1639,119 @@ local function petsDiscover()
     return result
 end
 
+----------------------------------------------------------------------
+-- TP PETS: filtro de comprables (feature 3)
+----------------------------------------------------------------------
+
+local TP_BASE_WORDS = {
+    base = true, bases = true, plot = true, plots = true,
+    slot = true, slots = true, home = true, casa = true,
+}
+
+local TP_OWNER_KEYS = {
+    owner = true, ownerid = true, ownername = true, userid = true, player = true,
+}
+
+local TP_PROMPT_BUY = {
+    "compr", "buy", "purchase", "adquir",
+}
+local TP_PROMPT_STEAL = {
+    "robar", "steal", "coger", "recog", "take", "grab",
+    "collect", "saquear", "loot", "pillar", "hurtar",
+}
+
+local function tpPromptText(prompt)
+    local a = string.lower(prompt.ActionText or "")
+    local o = string.lower(prompt.ObjectText or "")
+    local s = a .. " " .. o
+    s = s:gsub("á","a"):gsub("é","e"):gsub("í","i")
+    s = s:gsub("ó","o"):gsub("ú","u"):gsub("ü","u")
+    return s
+end
+
+local function tpPromptKind(model)
+    local steal = false
+    local buy = false
+
+    for _, item in ipairs(model:GetDescendants()) do
+        if item:IsA("ProximityPrompt") then
+            local t = tpPromptText(item)
+
+            for _, w in ipairs(TP_PROMPT_BUY) do
+                if t:find(w, 1, true) then buy = true break end
+            end
+            for _, w in ipairs(TP_PROMPT_STEAL) do
+                if t:find(w, 1, true) then steal = true break end
+            end
+        end
+    end
+
+    if steal then return "steal" end
+    if buy then return "buy" end
+    return nil
+end
+
+local function tpIsShopPet(model)
+    local current = model.Parent
+
+    while current and current ~= workspace do
+        local s = tostring(current.Name)
+        s = s:gsub("(%l)(%u)", "%1 %2")
+        s = s:gsub("[_%-%.%d]", " ")
+        s = string.lower(s)
+
+        for word in s:gmatch("%a+") do
+            if TP_BASE_WORDS[word] then return false end
+        end
+
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if current.Name == plr.Name then return false end
+        end
+
+        local ok, attributes = pcall(function()
+            return current:GetAttributes()
+        end)
+
+        if ok and type(attributes) == "table" then
+            for key in pairs(attributes) do
+                if TP_OWNER_KEYS[string.lower(tostring(key))] then
+                    return false
+                end
+            end
+        end
+
+        current = current.Parent
+    end
+
+    -- Solo aceptar si hay prompt de compra explícito
+    return tpPromptKind(model) == "buy"
+end
+
+----------------------------------------------------------------------
+-- ESP PETS: create/remove/scan/update
+----------------------------------------------------------------------
+
+local function espPetsIsAllowed(model)
+    -- feature 1: filtro solo comprables
+    if ESPPets.onlyShop and not tpIsShopPet(model) then
+        return false
+    end
+
+    local rarity = espPetsGetRarity(model)
+
+    if rarity then
+        return ESPPets.filters[rarity] == true
+    end
+
+    for _, info in ipairs(rarityNames) do
+        if not ESPPets.filters[info.key] then
+            return false
+        end
+    end
+
+    return true
+end
+
 local function espPetsCreate(model, prompt)
     if not ESPPets.folder or ESPPets.entries[model] then return end
 
@@ -1743,11 +1933,11 @@ local function addESPPetsRow()
     local toggleGrad = applyGradient(toggle, RED_TOP, RED_BOT)
     toggle.Parent = row
 
-    -- FIX #U8: panel de filtros con altura correcta (96px)
+    -- Panel de filtros: 96 de rarezas + 30 de "Solo comprables" = 126
     local filterPanel = Instance.new("Frame")
     filterPanel.Name = "RarityFilters"
     filterPanel.Position = UDim2.fromOffset(8, 49)
-    filterPanel.Size = UDim2.new(1, -16, 0, 96)
+    filterPanel.Size = UDim2.new(1, -16, 0, 126)
     filterPanel.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
     filterPanel.BorderSizePixel = 0
     filterPanel.Visible = false
@@ -1812,12 +2002,43 @@ local function addESPPetsRow()
         Lang.bind(function() renderFilter(info) end)
     end
 
+    -- feature 1: toggle "Solo comprables"
+    local shopToggle = Instance.new("TextButton")
+    shopToggle.AutoButtonColor = false
+    shopToggle.BackgroundColor3 = WHITE
+    shopToggle.BorderSizePixel = 0
+    shopToggle.Position = UDim2.fromOffset(6, 93)
+    shopToggle.Size = UDim2.new(1, -12, 0, 26)
+    shopToggle.Text = "○ Solo comprables"
+    styleText(shopToggle, 14, true)
+    applyCorner(shopToggle, 4)
+    applyStroke(shopToggle, 2)
+    local shopGrad = applyGradient(
+        shopToggle,
+        Color3.fromRGB(75, 75, 80),
+        Color3.fromRGB(35, 35, 40)
+    )
+    shopToggle.Parent = filterPanel
+
+    shopToggle.Activated:Connect(function()
+        ESPPets.onlyShop = not ESPPets.onlyShop
+        shopToggle.Text = (ESPPets.onlyShop and "✓ " or "○ ") .. "Solo comprables"
+        shopGrad.Color = ESPPets.onlyShop
+            and ColorSequence.new(Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35))
+            or ColorSequence.new(Color3.fromRGB(75, 75, 80), Color3.fromRGB(35, 35, 40))
+
+        if State.espPetsOn then
+            pcall(espPetsScan)
+            pcall(espPetsUpdate)
+        end
+    end)
+
     local expanded = false
 
     expandBtn.Activated:Connect(function()
         expanded = not expanded
         filterPanel.Visible = expanded
-        row.Size = UDim2.new(1, -10, 0, expanded and 152 or 46)
+        row.Size = UDim2.new(1, -10, 0, expanded and 182 or 46)
         expandBtn.Text = expanded and "▲" or "▼"
     end)
 
@@ -1852,7 +2073,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS
+-- TP PETS UI (feature 3: solo comprables)
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -1967,75 +2188,6 @@ local function tpGetVariant(model)
     end
 
     return "normal"
-end
-
-local TP_BASE_WORDS = {
-    base = true, bases = true, plot = true, plots = true,
-    slot = true, slots = true, home = true, casa = true,
-}
-
-local TP_OWNER_KEYS = {
-    owner = true, ownerid = true, ownername = true, userid = true, player = true,
-}
-
-local function tpPromptKind(model)
-    local steal = false
-
-    for _, item in ipairs(model:GetDescendants()) do
-        if item:IsA("ProximityPrompt") then
-            local t = string.lower(item.ActionText .. " " .. item.ObjectText)
-
-            if t:find("compr", 1, true) or t:find("buy", 1, true)
-                or t:find("purchase", 1, true) then
-                return "buy"
-            end
-
-            if t:find("robar", 1, true) or t:find("steal", 1, true)
-                or t:find("coger", 1, true) or t:find("recog", 1, true)
-                or t:find("take", 1, true) or t:find("grab", 1, true)
-                or t:find("collect", 1, true) then
-                steal = true
-            end
-        end
-    end
-
-    return steal and "steal" or nil
-end
-
--- FIX #11: comparar con lista real de jugadores en vez de FindFirstChild
-local function tpIsShopPet(model)
-    local current = model.Parent
-
-    while current and current ~= workspace do
-        local s = tostring(current.Name)
-        s = s:gsub("(%l)(%u)", "%1 %2")
-        s = s:gsub("[_%-%.%d]", " ")
-        s = string.lower(s)
-
-        for word in s:gmatch("%a+") do
-            if TP_BASE_WORDS[word] then return false end
-        end
-
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if current.Name == plr.Name then return false end
-        end
-
-        local ok, attributes = pcall(function()
-            return current:GetAttributes()
-        end)
-
-        if ok and type(attributes) == "table" then
-            for key in pairs(attributes) do
-                if TP_OWNER_KEYS[string.lower(tostring(key))] then
-                    return false
-                end
-            end
-        end
-
-        current = current.Parent
-    end
-
-    return tpPromptKind(model) ~= "steal"
 end
 
 local function tpCollect()
@@ -2338,7 +2490,6 @@ local function addTPPetsRow()
     end
 
     local function scan()
-        -- FIX #12: feedback visual mientras busca
         setStatus(function() return T("Buscando...") end)
         task.wait()
 
@@ -2426,6 +2577,83 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
+-- TP ALL (feature 1: VIP)
+----------------------------------------------------------------------
+
+local TPAll = {
+    conn = nil,
+    token = 0,
+    active = false,
+}
+
+local function tpAllOnce()
+    local myRoot = getRoot()
+    if not myRoot then return 0 end
+
+    local count = 0
+    local myPos = myRoot.Position
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+            if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
+                -- alejar ligeramente para no apilar todos en el mismo punto
+                local offset = Vector3.new(
+                    math.random(-3, 3),
+                    0,
+                    math.random(-3, 3)
+                )
+                local target = myPos + offset
+                local rot = hrp.CFrame - hrp.CFrame.Position
+
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.CFrame = CFrame.new(target) * rot
+                count += 1
+            end
+        end
+    end
+
+    return count
+end
+
+function TPAll.start()
+    if TPAll.conn then return end
+
+    TPAll.token += 1
+    local myToken = TPAll.token
+    TPAll.active = true
+
+    TPAll.conn = RunService.Heartbeat:Connect(function()
+        if not State.tpAllOn then return end
+        if TPAll.active and TPAll.token ~= myToken then return end
+
+        -- aplicar cada 0.5s mientras esté activo
+        TPAll.active = true
+    end)
+
+    -- loop de re-aplicación
+    task.spawn(function()
+        while TPAll.token == myToken and State.tpAllOn do
+            pcall(tpAllOnce)
+            task.wait(0.5)
+        end
+        TPAll.active = false
+    end)
+end
+
+function TPAll.stop()
+    TPAll.token += 1
+    if TPAll.conn then
+        TPAll.conn:Disconnect()
+        TPAll.conn = nil
+    end
+    TPAll.active = false
+end
+
+----------------------------------------------------------------------
 -- DISCORD
 ----------------------------------------------------------------------
 
@@ -2472,7 +2700,6 @@ local function addDiscordRow()
     local token = 0
 
     copyBtn.Activated:Connect(function()
-        -- FIX #S3: comprobar antes de llamar
         local copy = setclipboard or toclipboard
         local ok = false
         if copy then
@@ -2569,6 +2796,276 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
+-- SPEED HACK CON TIMER (feature 2)
+----------------------------------------------------------------------
+
+local function addSpeedHackRowWithTimer()
+    -- Fila principal: Speed Hack
+    local row = makeRow(46)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(10, 0)
+    label.Size = UDim2.new(1, -96, 1, 0)
+    Lang.bind(function() label.Text = "› " .. T("Speed Hack") end)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 22, true)
+    label.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.AutoButtonColor = false
+    btn.BackgroundColor3 = WHITE
+    btn.BorderSizePixel = 0
+    btn.AnchorPoint = Vector2.new(1, 0.5)
+    btn.Position = UDim2.new(1, -8, 0.5, 0)
+    btn.Size = UDim2.fromOffset(70, 32)
+    styleText(btn, 20, true)
+    applyCorner(btn, 5)
+    applyStroke(btn, 3)
+    local grad = applyGradient(btn, RED_TOP, RED_BOT)
+    btn.Parent = row
+
+    local on = false
+
+    local function set(value, silent)
+        on = value and true or false
+        btn.Text = on and "ON" or "OFF"
+        grad.Color = on
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+
+        State.speedOn = on
+        if on then Speed.start() else Speed.stop() end
+    end
+
+    btn.Activated:Connect(function()
+        set(not on)
+    end)
+
+    set(false, true)
+    registerRow(row, "UTILIDAD", "Speed Hack velocidad speed")
+
+    -- Fila del timer: Tiempo de Velocidad (oculta hasta pulsar)
+    local timerRow = makeRow(46)
+    timerRow.Visible = false
+
+    local timerLabel = Instance.new("TextLabel")
+    timerLabel.BackgroundTransparency = 1
+    timerLabel.Position = UDim2.fromOffset(10, 0)
+    timerLabel.Size = UDim2.new(1, -96, 1, 0)
+    Lang.bind(function() timerLabel.Text = "› " .. T("Tiempo de Velocidad") end)
+    timerLabel.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(timerLabel, 20, true)
+    timerLabel.Parent = timerRow
+
+    local timerBtn = Instance.new("TextButton")
+    timerBtn.AutoButtonColor = false
+    timerBtn.BackgroundColor3 = WHITE
+    timerBtn.BorderSizePixel = 0
+    timerBtn.AnchorPoint = Vector2.new(1, 0.5)
+    timerBtn.Position = UDim2.new(1, -8, 0.5, 0)
+    timerBtn.Size = UDim2.fromOffset(70, 32)
+    timerBtn.Text = "OFF"
+    styleText(timerBtn, 18, true)
+    applyCorner(timerBtn, 5)
+    applyStroke(timerBtn, 3)
+    local timerGrad = applyGradient(timerBtn, RED_TOP, RED_BOT)
+    timerBtn.Parent = timerRow
+
+    local timerOn = false
+
+    local function setTimer(value)
+        timerOn = value and true or false
+        timerBtn.Text = timerOn and "ON" or "OFF"
+        timerGrad.Color = timerOn
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+
+        State.speedTimerOn = timerOn
+
+        if timerOn then
+            SpeedTimer.start()
+        else
+            SpeedTimer.stop()
+        end
+    end
+
+    timerBtn.Activated:Connect(function()
+        setTimer(not timerOn)
+    end)
+
+    registerRow(timerRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
+
+    -- Slider de tiempo (0.50 - 5.00 segundos)
+    -- Lo construimos como slider con decimales
+    local sliderRow = makeRow(70)
+    sliderRow.Visible = false
+
+    local sLabel = Instance.new("TextLabel")
+    sLabel.BackgroundTransparency = 1
+    sLabel.Position = UDim2.fromOffset(10, 4)
+    sLabel.Size = UDim2.new(0.68, -10, 0, 28)
+    Lang.bind(function() sLabel.Text = "› " .. T("Tiempo de Velocidad") end)
+    sLabel.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(sLabel, 20, true)
+    sLabel.Parent = sliderRow
+
+    local sValueLabel = Instance.new("TextLabel")
+    sValueLabel.BackgroundTransparency = 1
+    sValueLabel.AnchorPoint = Vector2.new(1, 0)
+    sValueLabel.Position = UDim2.new(1, -10, 0, 4)
+    sValueLabel.Size = UDim2.new(0.3, 0, 0, 28)
+    sValueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    sValueLabel.Text = "2.00s"
+    styleText(sValueLabel, 22, true)
+    sValueLabel.Parent = sliderRow
+
+    local sHit = Instance.new("TextButton")
+    sHit.Text = ""
+    sHit.AutoButtonColor = false
+    sHit.BackgroundTransparency = 1
+    sHit.Position = UDim2.new(0, 14, 0, 36)
+    sHit.Size = UDim2.new(1, -28, 0, 28)
+    sHit.Parent = sliderRow
+
+    local sTrack = Instance.new("Frame")
+    sTrack.AnchorPoint = Vector2.new(0, 0.5)
+    sTrack.Position = UDim2.new(0, 0, 0.5, 0)
+    sTrack.Size = UDim2.new(1, 0, 0, 12)
+    sTrack.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    sTrack.BorderSizePixel = 0
+    sTrack.ZIndex = 1
+    applyCorner(sTrack, 4)
+    applyStroke(sTrack, 2)
+    sTrack.Parent = sHit
+
+    local sFill = Instance.new("Frame")
+    sFill.Size = UDim2.new(0, 0, 1, 0)
+    sFill.BackgroundColor3 = WHITE
+    sFill.BorderSizePixel = 0
+    sFill.ZIndex = 2
+    applyCorner(sFill, 4)
+    applyGradient(sFill, GREEN_TOP, GREEN_BOT)
+    sFill.Parent = sTrack
+
+    local sKnob = Instance.new("Frame")
+    sKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+    sKnob.Size = UDim2.fromOffset(14, 26)
+    sKnob.BackgroundColor3 = WHITE
+    sKnob.BorderSizePixel = 0
+    applyCorner(sKnob, 3)
+    applyStroke(sKnob, 2)
+    sKnob.ZIndex = 3
+    sKnob.Parent = sHit
+
+    local sValue = State.speedTimerValue
+    local sMin, sMax = 0.5, 5.0
+
+    local function renderS()
+        local a = (sValue - sMin) / (sMax - sMin)
+        sFill.Size = UDim2.new(a, 0, 1, 0)
+        sKnob.Position = UDim2.new(a, 0, 0.5, 0)
+        sValueLabel.Text = string.format("%.2fs", sValue)
+    end
+
+    renderS()
+
+    local function setFromX(x)
+        local w = sHit.AbsoluteSize.X
+        if w <= 0 then return end
+
+        local a = math.clamp((x - sHit.AbsolutePosition.X) / w, 0, 1)
+        local raw = sMin + a * (sMax - sMin)
+        -- redondear a 0.05
+        local nv = math.floor(raw * 20 + 0.5) / 20
+
+        if nv ~= sValue then
+            sValue = nv
+            State.speedTimerValue = nv
+            renderS()
+        end
+    end
+
+    local sDragging = false
+
+    sHit.InputBegan:Connect(function(input)
+        if isPress(input) then
+            sDragging = true
+            scroll.ScrollingEnabled = false
+            setFromX(input.Position.X)
+        end
+    end)
+
+    track(UserInputService.InputChanged:Connect(function(input)
+        if sDragging and isMove(input) then
+            setFromX(input.Position.X)
+        end
+    end))
+
+    track(UserInputService.InputEnded:Connect(function(input)
+        if sDragging and isPress(input) then
+            sDragging = false
+            scroll.ScrollingEnabled = true
+        end
+    end))
+
+    registerRow(sliderRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
+
+    -- Toggle "Auto Speed" (ON/OFF) debajo del slider
+    local autoRow = makeRow(46)
+    autoRow.Visible = false
+
+    local autoLabel = Instance.new("TextLabel")
+    autoLabel.BackgroundTransparency = 1
+    autoLabel.Position = UDim2.fromOffset(10, 0)
+    autoLabel.Size = UDim2.new(1, -96, 1, 0)
+    Lang.bind(function() autoLabel.Text = "› " .. T("Auto Speed") end)
+    autoLabel.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(autoLabel, 20, true)
+    autoLabel.Parent = autoRow
+
+    local autoBtn = Instance.new("TextButton")
+    autoBtn.AutoButtonColor = false
+    autoBtn.BackgroundColor3 = WHITE
+    autoBtn.BorderSizePixel = 0
+    autoBtn.AnchorPoint = Vector2.new(1, 0.5)
+    autoBtn.Position = UDim2.new(1, -8, 0.5, 0)
+    autoBtn.Size = UDim2.fromOffset(70, 32)
+    autoBtn.Text = "ON"
+    styleText(autoBtn, 18, true)
+    applyCorner(autoBtn, 5)
+    applyStroke(autoBtn, 3)
+    local autoGrad = applyGradient(autoBtn, GREEN_TOP, GREEN_BOT)
+    autoBtn.Parent = autoRow
+
+    local autoOn = true
+
+    local function setAuto(value)
+        autoOn = value and true or false
+        autoBtn.Text = autoOn and "ON" or "OFF"
+        autoGrad.Color = autoOn
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+        State.speedTimerAutoOn = autoOn
+    end
+
+    autoBtn.Activated:Connect(function()
+        setAuto(not autoOn)
+    end)
+
+    registerRow(autoRow, "UTILIDAD", "Auto Speed Tiempo de Velocidad")
+
+    -- Al pulsar el toggle principal de Speed Hack, mostrar/ocultar el timer
+    -- Re-cableamos: envolvemos el botón principal para mostrar el submenú
+    btn.Activated:Connect(function()
+        local show = timerRow.Visible
+        timerRow.Visible = not show
+        sliderRow.Visible = not show
+        autoRow.Visible = not show
+    end)
+end
+
+----------------------------------------------------------------------
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
@@ -2583,22 +3080,10 @@ addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     if on then AutoHit.start() else AutoHit.stop() end
 end)
 
-local speedSetters = {}
-
-local function onSpeedToggle(on)
-    State.speedOn = on
-
-    for _, setter in ipairs(speedSetters) do
-        setter(on, true)
-    end
-
-    if on then Speed.start() else Speed.stop() end
-end
-
-table.insert(
-    speedSetters,
-    addToggleRow("PVP", "Speed Hack", "velocidad", onSpeedToggle)
-)
+-- Slider de rango de Auto Hit (feature C)
+addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 60, AutoHit.range, function(v)
+    AutoHit.range = v
+end)
 
 -- UTILIDAD
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
@@ -2606,10 +3091,8 @@ addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     if on then Noclip.start() else Noclip.stop() end
 end)
 
-table.insert(
-    speedSetters,
-    addToggleRow("UTILIDAD", "Speed Hack", "velocidad", onSpeedToggle)
-)
+-- Speed Hack con timer (feature 2)
+addSpeedHackRowWithTimer()
 
 addSliderRow("UTILIDAD", "Velocidad", "speed velocidad", 16, 200, State.speedValue, function(v)
     State.speedValue = v
@@ -2647,7 +3130,66 @@ addESPPetsRow()
 
 -- ADMIN ABUSE
 addTPPetsRow()
-addPlaceholder("VIP", "VIP 👑")
+
+-- VIP (feature 1: TP All en vez de placeholder)
+local function addVIPRow()
+    local row = makeRow(46)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(10, 0)
+    label.Size = UDim2.new(1, -96, 1, 0)
+    Lang.bind(function() label.Text = "› " .. T("TP All") end)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 22, true)
+    label.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.AutoButtonColor = false
+    btn.BackgroundColor3 = WHITE
+    btn.BorderSizePixel = 0
+    btn.AnchorPoint = Vector2.new(1, 0.5)
+    btn.Position = UDim2.new(1, -8, 0.5, 0)
+    btn.Size = UDim2.fromOffset(70, 32)
+    btn.Text = "OFF"
+    styleText(btn, 20, true)
+    applyCorner(btn, 5)
+    applyStroke(btn, 3)
+    local grad = applyGradient(btn, RED_TOP, RED_BOT)
+    btn.Parent = row
+
+    local on = false
+
+    local function set(value)
+        on = value and true or false
+        btn.Text = on and "ON" or "OFF"
+        grad.Color = on
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+
+        State.tpAllOn = on
+
+        if on then
+            local count = tpAllOnce()
+            if count == 0 then
+                -- no hay jugadores; desactivar visualmente
+                set(false)
+                return
+            end
+            TPAll.start()
+        else
+            TPAll.stop()
+        end
+    end
+
+    btn.Activated:Connect(function()
+        set(not on)
+    end)
+
+    registerRow(row, "VIP", "TP All teletransporte jugadores todos teleport all players")
+end
+
+addVIPRow()
 addLanguageRow()
 
 -- DISCORD
@@ -2739,18 +3281,21 @@ local function cleanup()
     State.flyOn = false
     State.espOn = false
     State.espPetsOn = false
+    State.tpAllOn = false
+    State.speedTimerOn = false
 
     pcall(Good.stop)
     pcall(AutoHit.stop)
     pcall(Speed.stop)
+    pcall(SpeedTimer.stop)
     pcall(Jump.stop)
     pcall(InfJump.stop)
     pcall(Noclip.stop)
     pcall(Fly.stop)
     pcall(ESP.stop)
     pcall(ESPPets.stop)
+    pcall(TPAll.stop)
 
-    -- FIX #15: limpiar listeners de idioma
     table.clear(Lang.listeners)
 
     for _, c in ipairs(connections) do
@@ -2776,14 +3321,12 @@ pcall(function()
 end)
 
 -- Mover ventana
--- FIX #35: excluir botones de la topbar del drag
 do
     local dragging = false
     local dragStart, startPos
 
     topbar.InputBegan:Connect(function(input)
         if not isPress(input) then return end
-        -- Si el toque es sobre un botón (min/close), no arrastrar
         if input.Target == minBtn or input.Target == closeBtn
             or (input.Target and input.Target.Parent == minBtn)
             or (input.Target and input.Target.Parent == closeBtn) then
