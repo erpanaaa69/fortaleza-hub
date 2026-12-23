@@ -1,5 +1,5 @@
 --[[
-    FORTALEZA HUB | V2.3
+    FORTALEZA HUB | V2.4
     Para Delta Executor (Android) - Luau
     Interfaz: PVP / UTILIDAD / ADMIN ABUSE / CONFIGURACIÓN / DISCORD.
     Uso previsto: SOLO entornos propios, privados o autorizados.
@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V2.3"
+local VERSION = "V2.4"
 
 -- Evitar duplicados
 do
@@ -57,8 +57,8 @@ local State = {
     espPetsOn = false,
     tpAllOn = false,
     speedTimerOn = false,
-    speedTimerValue = 2,   -- segundos entre re-aplicaciones
-    speedTimerAutoOn = true,
+    speedTimerValue = 2,     -- cada cuánto se para (0.5 - 5s)
+    speedStopDuration = 1,   -- cuánto tiempo está parado (0.5 - 5s) = Auto Speed
 }
 
 ----------------------------------------------------------------------
@@ -96,65 +96,59 @@ function Speed.stop()
     Speed.original = 16
 end
 
--- TIMER DE SPEED HACK (feature 2)
--- Quita el Speed Hack durante X segundos y lo vuelve a poner si está en AUTO.
+-- TIMER DE SPEED HACK
+-- Quita Speed Hack cada X segundos, lo deja parado Y segundos, y lo vuelve a poner.
 local SpeedTimer = {
-    conn = nil,
     token = 0,
     active = false,
 }
 
 function SpeedTimer.start()
-    if SpeedTimer.conn then return end
     SpeedTimer.token += 1
     local myToken = SpeedTimer.token
 
-    SpeedTimer.conn = RunService.Heartbeat:Connect(function()
-        if not State.speedTimerOn then return end
-        if SpeedTimer.active then return end
+    if SpeedTimer.active then return end
+    SpeedTimer.active = true
 
-        -- ciclo: espera X, quita, espera 0.2, vuelve a poner si AUTO
-        SpeedTimer.active = true
-        task.spawn(function()
-            while SpeedTimer.token == myToken and State.speedTimerOn do
-                task.wait(State.speedTimerValue)
+    task.spawn(function()
+        while SpeedTimer.token == myToken and State.speedTimerOn and State.speedOn do
+            -- 1) Esperar X segundos con Speed Hack activo
+            task.wait(State.speedTimerValue)
 
-                if SpeedTimer.token ~= myToken or not State.speedTimerOn then break end
-
-                -- quitar speed
-                if Speed.conn then
-                    Speed.conn:Disconnect()
-                    Speed.conn = nil
-                end
-
-                -- restaurar velocidad original
-                local hum = getHumanoid()
-                if hum and Speed.lastHum == hum then
-                    hum.WalkSpeed = Speed.original
-                end
-                Speed.lastHum = nil
-                Speed.original = 16
-
-                task.wait(0.2)
-
-                if SpeedTimer.token ~= myToken or not State.speedTimerOn then break end
-
-                -- volver a aplicar si AUTO está ON
-                if State.speedTimerAutoOn and State.speedOn then
-                    Speed.start()
-                end
+            if SpeedTimer.token ~= myToken or not State.speedTimerOn or not State.speedOn then
+                break
             end
-            SpeedTimer.active = false
-        end)
+
+            -- 2) Parar: quitar Speed Hack
+            if Speed.conn then
+                Speed.conn:Disconnect()
+                Speed.conn = nil
+            end
+
+            local hum = getHumanoid()
+            if hum and Speed.lastHum == hum then
+                hum.WalkSpeed = Speed.original
+            end
+            Speed.lastHum = nil
+            Speed.original = 16
+
+            -- 3) Esperar Y segundos (Auto Speed = duración del parón)
+            task.wait(State.speedStopDuration)
+
+            if SpeedTimer.token ~= myToken or not State.speedTimerOn or not State.speedOn then
+                break
+            end
+
+            -- 4) Volver a aplicar Speed Hack
+            Speed.start()
+        end
+
+        SpeedTimer.active = false
     end)
 end
 
 function SpeedTimer.stop()
     SpeedTimer.token += 1
-    if SpeedTimer.conn then
-        SpeedTimer.conn:Disconnect()
-        SpeedTimer.conn = nil
-    end
     SpeedTimer.active = false
 end
 
@@ -446,7 +440,7 @@ function Good.stop()
     Good.anchoredChanged = {}
 end
 
--- AUTO HIT (feature 2: slider de rango + extensión)
+-- AUTO HIT
 local AutoHit = {
     token = 0,
     npcs = {},
@@ -499,7 +493,6 @@ function AutoHit.start()
                 end
 
                 if bestHum then
-                    -- Extender alcance moviendo el Handle temporalmente
                     local npcRoot = bestHum.Parent:FindFirstChild("HumanoidRootPart")
                     local handle = tool:FindFirstChild("Handle")
 
@@ -1337,7 +1330,7 @@ local ESPPets = {
     folder = nil,
     acc = 0,
     scanAcc = 0,
-    onlyShop = false,   -- feature 1: solo mascotas comprables
+    onlyShop = false,
     filters = {
         ["comun"] = true,
         ["poco comun"] = true,
@@ -1640,7 +1633,7 @@ local function petsDiscover()
 end
 
 ----------------------------------------------------------------------
--- TP PETS: filtro de comprables (feature 3)
+-- TP PETS: filtro de comprables
 ----------------------------------------------------------------------
 
 local TP_BASE_WORDS = {
@@ -1723,7 +1716,6 @@ local function tpIsShopPet(model)
         current = current.Parent
     end
 
-    -- Solo aceptar si hay prompt de compra explícito
     return tpPromptKind(model) == "buy"
 end
 
@@ -1732,7 +1724,6 @@ end
 ----------------------------------------------------------------------
 
 local function espPetsIsAllowed(model)
-    -- feature 1: filtro solo comprables
     if ESPPets.onlyShop and not tpIsShopPet(model) then
         return false
     end
@@ -1933,7 +1924,6 @@ local function addESPPetsRow()
     local toggleGrad = applyGradient(toggle, RED_TOP, RED_BOT)
     toggle.Parent = row
 
-    -- Panel de filtros: 96 de rarezas + 30 de "Solo comprables" = 126
     local filterPanel = Instance.new("Frame")
     filterPanel.Name = "RarityFilters"
     filterPanel.Position = UDim2.fromOffset(8, 49)
@@ -2002,7 +1992,6 @@ local function addESPPetsRow()
         Lang.bind(function() renderFilter(info) end)
     end
 
-    -- feature 1: toggle "Solo comprables"
     local shopToggle = Instance.new("TextButton")
     shopToggle.AutoButtonColor = false
     shopToggle.BackgroundColor3 = WHITE
@@ -2073,7 +2062,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS UI (feature 3: solo comprables)
+-- TP PETS UI
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -2577,11 +2566,10 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP ALL (feature 1: VIP)
+-- TP ALL (VIP)
 ----------------------------------------------------------------------
 
 local TPAll = {
-    conn = nil,
     token = 0,
     active = false,
 }
@@ -2600,17 +2588,36 @@ local function tpAllOnce()
             local hum = char and char:FindFirstChildOfClass("Humanoid")
 
             if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
-                -- alejar ligeramente para no apilar todos en el mismo punto
                 local offset = Vector3.new(
                     math.random(-3, 3),
                     0,
                     math.random(-3, 3)
                 )
                 local target = myPos + offset
-                local rot = hrp.CFrame - hrp.CFrame.Position
 
                 hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.CFrame = CFrame.new(target) * rot
+                hrp.AssemblyAngularVelocity = Vector3.zero
+
+                local ok = pcall(function()
+                    char:PivotTo(CFrame.new(target))
+                end)
+
+                if not ok then
+                    local rot = hrp.CFrame - hrp.CFrame.Position
+                    hrp.CFrame = CFrame.new(target) * rot
+                end
+
+                task.defer(function()
+                    if hrp.Parent and hum.Health > 0 then
+                        pcall(function()
+                            char:PivotTo(CFrame.new(target))
+                        end)
+                        if hrp.Parent then
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                        end
+                    end
+                end)
+
                 count += 1
             end
         end
@@ -2620,25 +2627,14 @@ local function tpAllOnce()
 end
 
 function TPAll.start()
-    if TPAll.conn then return end
-
     TPAll.token += 1
     local myToken = TPAll.token
     TPAll.active = true
 
-    TPAll.conn = RunService.Heartbeat:Connect(function()
-        if not State.tpAllOn then return end
-        if TPAll.active and TPAll.token ~= myToken then return end
-
-        -- aplicar cada 0.5s mientras esté activo
-        TPAll.active = true
-    end)
-
-    -- loop de re-aplicación
     task.spawn(function()
         while TPAll.token == myToken and State.tpAllOn do
             pcall(tpAllOnce)
-            task.wait(0.5)
+            task.wait(0.15)
         end
         TPAll.active = false
     end)
@@ -2646,10 +2642,6 @@ end
 
 function TPAll.stop()
     TPAll.token += 1
-    if TPAll.conn then
-        TPAll.conn:Disconnect()
-        TPAll.conn = nil
-    end
     TPAll.active = false
 end
 
@@ -2800,7 +2792,6 @@ end
 ----------------------------------------------------------------------
 
 local function addSpeedHackRowWithTimer()
-    -- Fila principal: Speed Hack
     local row = makeRow(46)
 
     local label = Instance.new("TextLabel")
@@ -2819,33 +2810,14 @@ local function addSpeedHackRowWithTimer()
     btn.AnchorPoint = Vector2.new(1, 0.5)
     btn.Position = UDim2.new(1, -8, 0.5, 0)
     btn.Size = UDim2.fromOffset(70, 32)
+    btn.Text = "OFF"
     styleText(btn, 20, true)
     applyCorner(btn, 5)
     applyStroke(btn, 3)
     local grad = applyGradient(btn, RED_TOP, RED_BOT)
     btn.Parent = row
 
-    local on = false
-
-    local function set(value, silent)
-        on = value and true or false
-        btn.Text = on and "ON" or "OFF"
-        grad.Color = on
-            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
-            or ColorSequence.new(RED_TOP, RED_BOT)
-
-        State.speedOn = on
-        if on then Speed.start() else Speed.stop() end
-    end
-
-    btn.Activated:Connect(function()
-        set(not on)
-    end)
-
-    set(false, true)
-    registerRow(row, "UTILIDAD", "Speed Hack velocidad speed")
-
-    -- Fila del timer: Tiempo de Velocidad (oculta hasta pulsar)
+    -- Timer row
     local timerRow = makeRow(46)
     timerRow.Visible = false
 
@@ -2872,32 +2844,7 @@ local function addSpeedHackRowWithTimer()
     local timerGrad = applyGradient(timerBtn, RED_TOP, RED_BOT)
     timerBtn.Parent = timerRow
 
-    local timerOn = false
-
-    local function setTimer(value)
-        timerOn = value and true or false
-        timerBtn.Text = timerOn and "ON" or "OFF"
-        timerGrad.Color = timerOn
-            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
-            or ColorSequence.new(RED_TOP, RED_BOT)
-
-        State.speedTimerOn = timerOn
-
-        if timerOn then
-            SpeedTimer.start()
-        else
-            SpeedTimer.stop()
-        end
-    end
-
-    timerBtn.Activated:Connect(function()
-        setTimer(not timerOn)
-    end)
-
-    registerRow(timerRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
-
-    -- Slider de tiempo (0.50 - 5.00 segundos)
-    -- Lo construimos como slider con decimales
+    -- Slider: Tiempo de Velocidad (cada cuánto se para)
     local sliderRow = makeRow(70)
     sliderRow.Visible = false
 
@@ -2976,7 +2923,6 @@ local function addSpeedHackRowWithTimer()
 
         local a = math.clamp((x - sHit.AbsolutePosition.X) / w, 0, 1)
         local raw = sMin + a * (sMax - sMin)
-        -- redondear a 0.05
         local nv = math.floor(raw * 20 + 0.5) / 20
 
         if nv ~= sValue then
@@ -3009,60 +2955,186 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    registerRow(sliderRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
+    -- Slider: Auto Speed (duración del parón, 0.5 - 5.0s)
+    local autoSliderRow = makeRow(70)
+    autoSliderRow.Visible = false
 
-    -- Toggle "Auto Speed" (ON/OFF) debajo del slider
-    local autoRow = makeRow(46)
-    autoRow.Visible = false
+    local aLabel = Instance.new("TextLabel")
+    aLabel.BackgroundTransparency = 1
+    aLabel.Position = UDim2.fromOffset(10, 4)
+    aLabel.Size = UDim2.new(0.68, -10, 0, 28)
+    Lang.bind(function() aLabel.Text = "› " .. T("Auto Speed") end)
+    aLabel.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(aLabel, 20, true)
+    aLabel.Parent = autoSliderRow
 
-    local autoLabel = Instance.new("TextLabel")
-    autoLabel.BackgroundTransparency = 1
-    autoLabel.Position = UDim2.fromOffset(10, 0)
-    autoLabel.Size = UDim2.new(1, -96, 1, 0)
-    Lang.bind(function() autoLabel.Text = "› " .. T("Auto Speed") end)
-    autoLabel.TextXAlignment = Enum.TextXAlignment.Left
-    styleText(autoLabel, 20, true)
-    autoLabel.Parent = autoRow
+    local aValueLabel = Instance.new("TextLabel")
+    aValueLabel.BackgroundTransparency = 1
+    aValueLabel.AnchorPoint = Vector2.new(1, 0)
+    aValueLabel.Position = UDim2.new(1, -10, 0, 4)
+    aValueLabel.Size = UDim2.new(0.3, 0, 0, 28)
+    aValueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    aValueLabel.Text = "1.00s"
+    styleText(aValueLabel, 22, true)
+    aValueLabel.Parent = autoSliderRow
 
-    local autoBtn = Instance.new("TextButton")
-    autoBtn.AutoButtonColor = false
-    autoBtn.BackgroundColor3 = WHITE
-    autoBtn.BorderSizePixel = 0
-    autoBtn.AnchorPoint = Vector2.new(1, 0.5)
-    autoBtn.Position = UDim2.new(1, -8, 0.5, 0)
-    autoBtn.Size = UDim2.fromOffset(70, 32)
-    autoBtn.Text = "ON"
-    styleText(autoBtn, 18, true)
-    applyCorner(autoBtn, 5)
-    applyStroke(autoBtn, 3)
-    local autoGrad = applyGradient(autoBtn, GREEN_TOP, GREEN_BOT)
-    autoBtn.Parent = autoRow
+    local aHit = Instance.new("TextButton")
+    aHit.Text = ""
+    aHit.AutoButtonColor = false
+    aHit.BackgroundTransparency = 1
+    aHit.Position = UDim2.new(0, 14, 0, 36)
+    aHit.Size = UDim2.new(1, -28, 0, 28)
+    aHit.Parent = autoSliderRow
 
-    local autoOn = true
+    local aTrack = Instance.new("Frame")
+    aTrack.AnchorPoint = Vector2.new(0, 0.5)
+    aTrack.Position = UDim2.new(0, 0, 0.5, 0)
+    aTrack.Size = UDim2.new(1, 0, 0, 12)
+    aTrack.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    aTrack.BorderSizePixel = 0
+    aTrack.ZIndex = 1
+    applyCorner(aTrack, 4)
+    applyStroke(aTrack, 2)
+    aTrack.Parent = aHit
 
-    local function setAuto(value)
-        autoOn = value and true or false
-        autoBtn.Text = autoOn and "ON" or "OFF"
-        autoGrad.Color = autoOn
-            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
-            or ColorSequence.new(RED_TOP, RED_BOT)
-        State.speedTimerAutoOn = autoOn
+    local aFill = Instance.new("Frame")
+    aFill.Size = UDim2.new(0, 0, 1, 0)
+    aFill.BackgroundColor3 = WHITE
+    aFill.BorderSizePixel = 0
+    aFill.ZIndex = 2
+    applyCorner(aFill, 4)
+    applyGradient(aFill, GREEN_TOP, GREEN_BOT)
+    aFill.Parent = aTrack
+
+    local aKnob = Instance.new("Frame")
+    aKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+    aKnob.Size = UDim2.fromOffset(14, 26)
+    aKnob.BackgroundColor3 = WHITE
+    aKnob.BorderSizePixel = 0
+    applyCorner(aKnob, 3)
+    applyStroke(aKnob, 2)
+    aKnob.ZIndex = 3
+    aKnob.Parent = aHit
+
+    local aValue = State.speedStopDuration
+    local aMin, aMax = 0.5, 5.0
+
+    local function renderA()
+        local a = (aValue - aMin) / (aMax - aMin)
+        aFill.Size = UDim2.new(a, 0, 1, 0)
+        aKnob.Position = UDim2.new(a, 0, 0.5, 0)
+        aValueLabel.Text = string.format("%.2fs", aValue)
     end
 
-    autoBtn.Activated:Connect(function()
-        setAuto(not autoOn)
+    renderA()
+
+    local function setFromXA(x)
+        local w = aHit.AbsoluteSize.X
+        if w <= 0 then return end
+
+        local a = math.clamp((x - aHit.AbsolutePosition.X) / w, 0, 1)
+        local raw = aMin + a * (aMax - aMin)
+        local nv = math.floor(raw * 20 + 0.5) / 20
+
+        if nv ~= aValue then
+            aValue = nv
+            State.speedStopDuration = nv
+            renderA()
+        end
+    end
+
+    local aDragging = false
+
+    aHit.InputBegan:Connect(function(input)
+        if isPress(input) then
+            aDragging = true
+            scroll.ScrollingEnabled = false
+            setFromXA(input.Position.X)
+        end
     end)
 
-    registerRow(autoRow, "UTILIDAD", "Auto Speed Tiempo de Velocidad")
+    track(UserInputService.InputChanged:Connect(function(input)
+        if aDragging and isMove(input) then
+            setFromXA(input.Position.X)
+        end
+    end))
 
-    -- Al pulsar el toggle principal de Speed Hack, mostrar/ocultar el timer
-    -- Re-cableamos: envolvemos el botón principal para mostrar el submenú
+    track(UserInputService.InputEnded:Connect(function(input)
+        if aDragging and isPress(input) then
+            aDragging = false
+            scroll.ScrollingEnabled = true
+        end
+    end))
+
+    -- Lógica del toggle principal
+    local speedOn = false
+
+    local function updateTimerVisibility()
+        local show = speedOn
+        timerRow.Visible = show
+        sliderRow.Visible = show
+        autoSliderRow.Visible = show
+    end
+
+    local function setSpeed(value)
+        speedOn = value and true or false
+        btn.Text = speedOn and "ON" or "OFF"
+        grad.Color = speedOn
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+
+        State.speedOn = speedOn
+
+        if speedOn then
+            Speed.start()
+        else
+            Speed.stop()
+            if State.speedTimerOn then
+                State.speedTimerOn = false
+                timerBtn.Text = "OFF"
+                timerGrad.Color = ColorSequence.new(RED_TOP, RED_BOT)
+                SpeedTimer.stop()
+            end
+        end
+
+        updateTimerVisibility()
+    end
+
     btn.Activated:Connect(function()
-        local show = timerRow.Visible
-        timerRow.Visible = not show
-        sliderRow.Visible = not show
-        autoRow.Visible = not show
+        setSpeed(not speedOn)
     end)
+
+    local timerOn = false
+
+    local function setTimer(value)
+        timerOn = value and true or false
+        timerBtn.Text = timerOn and "ON" or "OFF"
+        timerGrad.Color = timerOn
+            and ColorSequence.new(GREEN_TOP, GREEN_BOT)
+            or ColorSequence.new(RED_TOP, RED_BOT)
+
+        State.speedTimerOn = timerOn
+
+        if timerOn then
+            if not State.speedOn then
+                setSpeed(true)
+            end
+            SpeedTimer.start()
+        else
+            SpeedTimer.stop()
+        end
+    end
+
+    timerBtn.Activated:Connect(function()
+        setTimer(not timerOn)
+    end)
+
+    setSpeed(false)
+
+    registerRow(row, "UTILIDAD", "Speed Hack velocidad speed")
+    registerRow(timerRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
+    registerRow(sliderRow, "UTILIDAD", "Tiempo de Velocidad Speed Time timer")
+    registerRow(autoSliderRow, "UTILIDAD", "Auto Speed Tiempo de Velocidad")
 end
 
 ----------------------------------------------------------------------
@@ -3080,7 +3152,6 @@ addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     if on then AutoHit.start() else AutoHit.stop() end
 end)
 
--- Slider de rango de Auto Hit (feature C)
 addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 60, AutoHit.range, function(v)
     AutoHit.range = v
 end)
@@ -3091,7 +3162,6 @@ addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     if on then Noclip.start() else Noclip.stop() end
 end)
 
--- Speed Hack con timer (feature 2)
 addSpeedHackRowWithTimer()
 
 addSliderRow("UTILIDAD", "Velocidad", "speed velocidad", 16, 200, State.speedValue, function(v)
@@ -3131,7 +3201,7 @@ addESPPetsRow()
 -- ADMIN ABUSE
 addTPPetsRow()
 
--- VIP (feature 1: TP All en vez de placeholder)
+-- VIP
 local function addVIPRow()
     local row = makeRow(46)
 
@@ -3172,8 +3242,10 @@ local function addVIPRow()
         if on then
             local count = tpAllOnce()
             if count == 0 then
-                -- no hay jugadores; desactivar visualmente
-                set(false)
+                on = false
+                btn.Text = "OFF"
+                grad.Color = ColorSequence.new(RED_TOP, RED_BOT)
+                State.tpAllOn = false
                 return
             end
             TPAll.start()
@@ -3192,7 +3264,6 @@ end
 addVIPRow()
 addLanguageRow()
 
--- DISCORD
 addDiscordRow()
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
