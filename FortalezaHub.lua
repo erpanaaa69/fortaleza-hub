@@ -1,8 +1,8 @@
 --[[
-    FORTALEZA HUB | V3.3
+    FORTALEZA HUB | V3.4
     Para Delta Executor (Android) - Luau
-    Interfaz Negro + Rojo mejorada, sub-opciones corregidas, TP Pets con más info
-    y pantalla de carga de alto nivel.
+    Interfaz ultra detallada Negro + Rojo, loading limpio sin marco gris
+    y Tiempo de Carga funcional en VIP.
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -12,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.3"
+local VERSION = "3.4"
 
 -- Evitar duplicados
 do
@@ -54,6 +54,7 @@ local State = {
     speedTimerOn = false,
     speedTimerValue = 2,
     speedStopDuration = 1,
+    fastLoadOn = false,
 }
 
 ----------------------------------------------------------------------
@@ -367,30 +368,160 @@ function AutoHit.stop()
     table.clear(AutoHit.npcs)
 end
 
+-- TIEMPO DE CARGA (Fast Load / Skip Timers)
+local FastLoad = {
+    conn = nil,
+    hookConn = nil,
+    token = 0,
+    originalPrompt = {},
+}
+
+local function applyPromptFastLoad(prompt)
+    if prompt:IsA("ProximityPrompt") then
+        if State.fastLoadOn then
+            if FastLoad.originalPrompt[prompt] == nil then
+                FastLoad.originalPrompt[prompt] = {
+                    HoldDuration = prompt.HoldDuration,
+                    MaxActivationDistance = prompt.MaxActivationDistance,
+                }
+            end
+            pcall(function() prompt.HoldDuration = 0 end)
+        else
+            local orig = FastLoad.originalPrompt[prompt]
+            if orig then
+                pcall(function()
+                    prompt.HoldDuration = orig.HoldDuration
+                end)
+                FastLoad.originalPrompt[prompt] = nil
+            end
+        end
+    end
+end
+
+local function scanPrompts()
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("ProximityPrompt") then
+            applyPromptFastLoad(d)
+        end
+    end
+    for _, d in ipairs(LocalPlayer:WaitForChild("PlayerGui"):GetDescendants()) do
+        if d:IsA("ProximityPrompt") then
+            applyPromptFastLoad(d)
+        end
+    end
+end
+
+-- Fuerza progreso de barras de carga en UI (ProgressBar / Frame con nombre de carga)
+local function forceLoadingBars()
+    local roots = {}
+    pcall(function() table.insert(roots, LocalPlayer:WaitForChild("PlayerGui")) end)
+    pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+
+    for _, r in ipairs(roots) do
+        for _, d in ipairs(r:GetDescendants()) do
+            if d:IsA("GuiObject") then
+                local n = string.lower(d.Name)
+                local isLoadBar = n:find("load") or n:find("progres")
+                    or n:find("carga") or n:find("spin") or n:find("timer")
+                if isLoadBar and d:IsA("Frame") or d:IsA("ImageLabel") then
+                    pcall(function()
+                        if d.Size.Y.Scale > 0 and d.Size.X.Scale < 1 then
+                            d.Size = UDim2.new(1, 0, d.Size.Y.Scale, d.Size.Y.Offset)
+                        end
+                    end)
+                end
+            end
+        end
+    end
+end
+
+function FastLoad.start()
+    FastLoad.token += 1
+    local myToken = FastLoad.token
+
+    -- 1) Escanear ProximityPrompts inmediato + cada 0.25s
+    pcall(scanPrompts)
+
+    -- 2) Acelerar barras de carga UI de forma continua
+    task.spawn(function()
+        while FastLoad.token == myToken and State.fastLoadOn do
+            pcall(scanPrompts)
+            pcall(forceLoadingBars)
+            task.wait(0.25)
+        end
+    end)
+
+    -- 3) Hook global a ProximityPromptService (para nuevos prompts)
+    if not FastLoad.hookConn then
+        local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
+        if ok and pps then
+            FastLoad.hookConn = pps.PromptShown:Connect(function(prompt)
+                if State.fastLoadOn then
+                    pcall(function() prompt.HoldDuration = 0 end)
+                end
+            end)
+            table.insert(connections, FastLoad.hookConn)
+        end
+    end
+
+    -- 4) Hook DescendantAdded en workspace para prompts nuevos
+    if not FastLoad.conn then
+        FastLoad.conn = workspace.DescendantAdded:Connect(function(d)
+            if not State.fastLoadOn then return end
+            if d:IsA("ProximityPrompt") then
+                pcall(function() d.HoldDuration = 0 end)
+            end
+        end)
+        table.insert(connections, FastLoad.conn)
+    end
+end
+
+function FastLoad.stop()
+    FastLoad.token += 1
+    if FastLoad.conn then
+        FastLoad.conn:Disconnect()
+        FastLoad.conn = nil
+    end
+    if FastLoad.hookConn then
+        FastLoad.hookConn:Disconnect()
+        FastLoad.hookConn = nil
+    end
+    -- Restaurar todos los prompts a su valor original
+    for prompt, orig in pairs(FastLoad.originalPrompt) do
+        if prompt and prompt.Parent then
+            pcall(function()
+                prompt.HoldDuration = orig.HoldDuration
+            end)
+        end
+    end
+    table.clear(FastLoad.originalPrompt)
+end
+
 ----------------------------------------------------------------------
 -- PALETA Y HELPERS
 ----------------------------------------------------------------------
 
 local BLACK = Color3.fromRGB(0, 0, 0)
 local WHITE = Color3.fromRGB(255, 255, 255)
-local BG_DEEP = Color3.fromRGB(10, 10, 14)
-local BG_PANEL = Color3.fromRGB(18, 18, 24)
-local BG_ROW = Color3.fromRGB(26, 26, 34)
-local BG_SUB = Color3.fromRGB(22, 22, 30)
+local BG_DEEP = Color3.fromRGB(8, 8, 12)
+local BG_PANEL = Color3.fromRGB(16, 16, 22)
+local BG_ROW = Color3.fromRGB(24, 24, 32)
+local BG_SUB = Color3.fromRGB(20, 20, 28)
 local BG_INPUT = Color3.fromRGB(32, 32, 42)
-local RED_TOP = Color3.fromRGB(255, 80, 80)
+local RED_TOP = Color3.fromRGB(255, 90, 90)
 local RED_BOT = Color3.fromRGB(140, 10, 10)
-local RED_GLOW = Color3.fromRGB(255, 120, 120)
+local RED_DARK = Color3.fromRGB(70, 5, 5)
+local RED_GLOW = Color3.fromRGB(255, 130, 130)
 local GREEN_TOP = Color3.fromRGB(110, 235, 90)
 local GREEN_BOT = Color3.fromRGB(25, 130, 25)
 local OFF_COL = Color3.fromRGB(55, 58, 72)
 local TEXT_MAIN = Color3.fromRGB(245, 245, 250)
 local TEXT_SUB = Color3.fromRGB(155, 160, 175)
 local BORDER = Color3.fromRGB(60, 62, 78)
+local BORDER_DARK = Color3.fromRGB(38, 40, 52)
 local FONT = Enum.Font.GothamBold
 local FONT2 = Enum.Font.GothamSemibold
 
--- Colores por pestaña
 local TAB_COLORS = {
     PVP = {top = Color3.fromRGB(255, 80, 80), bot = Color3.fromRGB(140, 10, 10)},
     UTILIDAD = {top = Color3.fromRGB(255, 140, 60), bot = Color3.fromRGB(150, 60, 0)},
@@ -458,7 +589,7 @@ local function makeRedButton(parent, text, size, position, textSize)
     btn.Text = text
     btn.TextWrapped = true
     styleText(btn, textSize, true)
-    applyCorner(btn, 7)
+    applyCorner(btn, 8)
     applyStroke(btn, 1.5, BORDER, 0.4)
     applyGradient(btn, RED_TOP, RED_BOT)
     btn.Parent = parent
@@ -522,6 +653,7 @@ local Lang = {
         ["Cargando recursos..."] = "Loading resources...",
         ["Iniciando núcleo..."] = "Starting core...",
         ["Conectando..."] = "Connecting...",
+        ["Tiempo de Carga"] = "Loading Time",
     },
 }
 
@@ -595,38 +727,49 @@ end
 updateScale()
 track(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale))
 
-local PANEL_W, PANEL_H, BAR_H = 324, 262, 42
+local PANEL_W, PANEL_H, BAR_H = 330, 270, 46
 
 local panel = Instance.new("Frame")
 panel.Name = "Panel"
 panel.Position = UDim2.fromOffset(118, 0)
 panel.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
 panel.BackgroundColor3 = BG_PANEL
-panel.BackgroundTransparency = 0.05
+panel.BackgroundTransparency = 0.03
 panel.BorderSizePixel = 0
 panel.ClipsDescendants = true
 panel.Parent = root
-applyCorner(panel, 10)
-applyStroke(panel, 1.5, RED_BOT, 0.5)
+applyCorner(panel, 12)
+applyStroke(panel, 1.5, RED_BOT, 0.35)
 
--- Borde interior rojo
+-- Sombra interna (glow)
+local panelGlow = Instance.new("Frame")
+panelGlow.Size = UDim2.new(1, -2, 1, -2)
+panelGlow.Position = UDim2.fromOffset(1, 1)
+panelGlow.BackgroundTransparency = 1
+panelGlow.BorderSizePixel = 0
+panelGlow.Parent = panel
+applyCorner(panelGlow, 11)
+applyStroke(panelGlow, 1, RED_DARK, 0.8)
+
+-- Borde interior fino
 local panelInner = Instance.new("Frame")
-panelInner.Size = UDim2.new(1, -4, 1, -4)
-panelInner.Position = UDim2.fromOffset(2, 2)
+panelInner.Size = UDim2.new(1, -6, 1, -6)
+panelInner.Position = UDim2.fromOffset(3, 3)
 panelInner.BackgroundTransparency = 1
 panelInner.BorderSizePixel = 0
 panelInner.Parent = panel
-applyCorner(panelInner, 9)
-applyStroke(panelInner, 1, RED_TOP, 0.85)
+applyCorner(panelInner, 10)
+applyStroke(panelInner, 1, Color3.fromRGB(45, 20, 22), 0.4)
 
+-- TopBar
 local topbar = Instance.new("Frame")
 topbar.Name = "TopBar"
 topbar.Size = UDim2.new(1, 0, 0, BAR_H)
-topbar.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+topbar.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 topbar.BorderSizePixel = 0
 topbar.Parent = panel
-applyCorner(topbar, 10)
-applyGradient(topbar, Color3.fromRGB(70, 18, 22), Color3.fromRGB(22, 24, 32), 0)
+applyCorner(topbar, 12)
+applyGradient(topbar, Color3.fromRGB(65, 16, 20), Color3.fromRGB(20, 22, 30), 0)
 
 local topbarLine = Instance.new("Frame")
 topbarLine.Size = UDim2.new(1, 0, 0, 2)
@@ -636,26 +779,45 @@ topbarLine.BorderSizePixel = 0
 topbarLine.Parent = topbar
 applyGradient(topbarLine, RED_TOP, RED_BOT, 0)
 
+-- Efecto línea luminosa central en topbar
+local topbarGlow = Instance.new("Frame")
+topbarGlow.Size = UDim2.new(0, 0, 0, 40)
+topbarGlow.Position = UDim2.new(0.5, 0, 0, 0)
+topbarGlow.BackgroundColor3 = RED_TOP
+topbarGlow.BackgroundTransparency = 0.85
+topbarGlow.BorderSizePixel = 0
+topbarGlow.Parent = topbar
+applyCorner(topbarGlow, 20)
+applyGradient(topbarGlow, RED_TOP, RED_DARK, 0)
+
 local logoBox = Instance.new("Frame")
-logoBox.Size = UDim2.fromOffset(28, 28)
-logoBox.Position = UDim2.fromOffset(10, 7)
+logoBox.Size = UDim2.fromOffset(32, 32)
+logoBox.Position = UDim2.fromOffset(12, 7)
 logoBox.BackgroundColor3 = WHITE
 logoBox.BorderSizePixel = 0
 logoBox.Parent = topbar
-applyCorner(logoBox, 7)
+applyCorner(logoBox, 8)
 applyGradient(logoBox, RED_GLOW, RED_BOT, 90)
+local logoGlow = Instance.new("Frame")
+logoGlow.Size = UDim2.new(1, -4, 1, -4)
+logoGlow.Position = UDim2.fromOffset(2, 2)
+logoGlow.BackgroundTransparency = 1
+logoGlow.BorderSizePixel = 0
+logoGlow.Parent = logoBox
+applyCorner(logoGlow, 6)
+applyStroke(logoGlow, 1, WHITE, 0.6)
 
 local logoLbl = Instance.new("TextLabel")
 logoLbl.BackgroundTransparency = 1
 logoLbl.Size = UDim2.fromScale(1, 1)
 logoLbl.Text = "F"
-styleText(logoLbl, 18, true, TEXT_MAIN, FONT)
+styleText(logoLbl, 20, true, TEXT_MAIN, FONT)
 logoLbl.Parent = logoBox
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(44, 2)
-title.Size = UDim2.new(1, -120, 0, 22)
+title.Position = UDim2.fromOffset(52, 3)
+title.Size = UDim2.new(1, -130, 0, 22)
 title.Text = "FORTALEZA HUB"
 title.TextXAlignment = Enum.TextXAlignment.Left
 styleText(title, 17, false, TEXT_MAIN, FONT)
@@ -663,12 +825,30 @@ title.Parent = topbar
 
 local subtitle = Instance.new("TextLabel")
 subtitle.BackgroundTransparency = 1
-subtitle.Position = UDim2.fromOffset(44, 21)
-subtitle.Size = UDim2.new(1, -120, 0, 14)
+subtitle.Position = UDim2.fromOffset(52, 24)
+subtitle.Size = UDim2.new(1, -130, 0, 14)
 subtitle.Text = "v" .. VERSION .. " · Premium"
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
 styleText(subtitle, 11, false, TEXT_SUB, FONT2)
 subtitle.Parent = topbar
+
+-- Indicador de estado online (puntito verde parpadeante)
+local onlineDot = Instance.new("Frame")
+onlineDot.AnchorPoint = Vector2.new(1, 0.5)
+onlineDot.Position = UDim2.new(1, -76, 0.5, 0)
+onlineDot.Size = UDim2.fromOffset(8, 8)
+onlineDot.BackgroundColor3 = GREEN_TOP
+onlineDot.BorderSizePixel = 0
+onlineDot.Parent = topbar
+applyCorner(onlineDot, 4)
+task.spawn(function()
+    while gui.Parent do
+        tween(onlineDot, 0.8, {BackgroundTransparency = 0.6})
+        task.wait(0.8)
+        tween(onlineDot, 0.8, {BackgroundTransparency = 0})
+        task.wait(0.8)
+    end
+end)
 
 local function makeWindowBtn(text, pos)
     local btn = Instance.new("TextButton")
@@ -677,48 +857,48 @@ local function makeWindowBtn(text, pos)
     btn.BorderSizePixel = 0
     btn.AnchorPoint = Vector2.new(1, 0.5)
     btn.Position = pos
-    btn.Size = UDim2.fromOffset(28, 26)
+    btn.Size = UDim2.fromOffset(28, 28)
     btn.Text = text
     btn.TextColor3 = TEXT_MAIN
     btn.Font = FONT
     btn.TextSize = 16
     btn.Parent = topbar
-    applyCorner(btn, 6)
+    applyCorner(btn, 7)
     applyStroke(btn, 1, BORDER, 0.4)
-    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = RED_TOP}) end)
-    btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55)}) end)
+    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = RED_TOP, TextColor3 = WHITE}) end)
+    btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55), TextColor3 = TEXT_MAIN}) end)
     return btn
 end
 
-local minBtn = makeWindowBtn("-", UDim2.new(1, -42, 0.5, 0))
+local minBtn = makeWindowBtn("-", UDim2.new(1, -44, 0.5, 0))
 local closeBtn = makeWindowBtn("X", UDim2.new(1, -10, 0.5, 0))
 
 -- Búsqueda
 local searchBar = Instance.new("Frame")
 searchBar.Name = "SearchBar"
-searchBar.Position = UDim2.fromOffset(118, PANEL_H + 4)
-searchBar.Size = UDim2.fromOffset(PANEL_W, 34)
+searchBar.Position = UDim2.fromOffset(118, PANEL_H + 6)
+searchBar.Size = UDim2.fromOffset(PANEL_W, 36)
 searchBar.BackgroundColor3 = BG_PANEL
-searchBar.BackgroundTransparency = 0.05
+searchBar.BackgroundTransparency = 0.03
 searchBar.BorderSizePixel = 0
 searchBar.Parent = root
-applyCorner(searchBar, 8)
-applyStroke(searchBar, 1.5, RED_BOT, 0.6)
+applyCorner(searchBar, 10)
+applyStroke(searchBar, 1.5, RED_BOT, 0.5)
 
 local searchIcon = Instance.new("TextLabel")
 searchIcon.BackgroundTransparency = 1
 searchIcon.Position = UDim2.fromOffset(8, 0)
-searchIcon.Size = UDim2.fromOffset(20, 34)
+searchIcon.Size = UDim2.fromOffset(22, 36)
 searchIcon.Text = "🔍"
-styleText(searchIcon, 12, false, RED_TOP, FONT)
+styleText(searchIcon, 13, false, RED_TOP, FONT)
 searchIcon.Parent = searchBar
 
 local searchBox = Instance.new("TextBox")
 searchBox.BackgroundColor3 = BG_INPUT
 searchBox.BackgroundTransparency = 0
 searchBox.BorderSizePixel = 0
-searchBox.Position = UDim2.new(0, 30, 0, 4)
-searchBox.Size = UDim2.new(1, -36, 1, -8)
+searchBox.Position = UDim2.new(0, 32, 0, 4)
+searchBox.Size = UDim2.new(1, -38, 1, -8)
 searchBox.Font = FONT2
 searchBox.TextSize = 13
 searchBox.TextColor3 = TEXT_MAIN
@@ -728,7 +908,7 @@ searchBox.Text = ""
 searchBox.ClearTextOnFocus = false
 searchBox.TextXAlignment = Enum.TextXAlignment.Left
 searchBox.Parent = searchBar
-applyCorner(searchBox, 5)
+applyCorner(searchBox, 6)
 applyStroke(searchBox, 1, BORDER, 0.5)
 
 -- Contenido
@@ -736,8 +916,8 @@ local scroll = Instance.new("ScrollingFrame")
 scroll.Name = "Content"
 scroll.BackgroundTransparency = 1
 scroll.BorderSizePixel = 0
-scroll.Position = UDim2.fromOffset(6, BAR_H + 6)
-scroll.Size = UDim2.new(1, -12, 1, -(BAR_H + 12))
+scroll.Position = UDim2.fromOffset(6, BAR_H + 8)
+scroll.Size = UDim2.new(1, -12, 1, -(BAR_H + 16))
 scroll.CanvasSize = UDim2.new()
 scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 scroll.ScrollBarThickness = 5
@@ -797,10 +977,18 @@ local function makeRow(height)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -10, 0, height)
     row.BackgroundColor3 = BG_ROW
-    row.BackgroundTransparency = 0.1
+    row.BackgroundTransparency = 0.05
     row.BorderSizePixel = 0
-    applyCorner(row, 8)
-    applyStroke(row, 1, BORDER, 0.4)
+    applyCorner(row, 9)
+    applyStroke(row, 1, BORDER, 0.35)
+    -- Brillo interior
+    local shine = Instance.new("Frame")
+    shine.Size = UDim2.new(1, -2, 0, 1)
+    shine.Position = UDim2.fromOffset(1, 1)
+    shine.BackgroundColor3 = WHITE
+    shine.BackgroundTransparency = 0.9
+    shine.BorderSizePixel = 0
+    shine.Parent = row
     return row
 end
 
@@ -831,7 +1019,7 @@ local function addToggleRow(tab, name, alias, onChange)
     local switch = Instance.new("Frame")
     switch.AnchorPoint = Vector2.new(1, 0.5)
     switch.Position = UDim2.new(1, -10, 0.5, 0)
-    switch.Size = UDim2.fromOffset(44, 24)
+    switch.Size = UDim2.fromOffset(46, 24)
     switch.BackgroundColor3 = OFF_COL
     switch.BorderSizePixel = 0
     switch.Parent = row
@@ -1032,10 +1220,20 @@ local function addTabButton(tab, text, x, y)
     btn.Size = UDim2.fromOffset(108, 46)
     btn.Text = ""
     btn.Parent = root
-    applyCorner(btn, 8)
+    applyCorner(btn, 9)
     local stroke = applyStroke(btn, 1.5, col.bot, 0.4)
     local grad = applyGradient(btn, col.top, col.bot, 90)
     grad.Transparency = NumberSequence.new(0.15)
+
+    -- Barra lateral indicadora
+    local bar = Instance.new("Frame")
+    bar.AnchorPoint = Vector2.new(0, 0.5)
+    bar.Position = UDim2.new(0, 0, 0.5, 0)
+    bar.Size = UDim2.fromOffset(3, 0)
+    bar.BackgroundColor3 = WHITE
+    bar.BorderSizePixel = 0
+    bar.Parent = btn
+    applyCorner(bar, 2)
 
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
@@ -1048,17 +1246,17 @@ local function addTabButton(tab, text, x, y)
 
     local function setActive(active)
         if active then
-            tween(btn, 0.18, {BackgroundTransparency = 0, Size = UDim2.fromOffset(112, 48)})
+            tween(btn, 0.2, {BackgroundTransparency = 0, Size = UDim2.fromOffset(112, 48)})
             grad.Transparency = NumberSequence.new(0)
             stroke.Color = col.top
             stroke.Transparency = 0
-            tween(lbl, 0.18, {TextColor3 = TEXT_MAIN})
+            tween(bar, 0.2, {Size = UDim2.fromOffset(3, 30)})
         else
-            tween(btn, 0.18, {BackgroundTransparency = 0, Size = UDim2.fromOffset(108, 46)})
+            tween(btn, 0.2, {BackgroundTransparency = 0, Size = UDim2.fromOffset(108, 46)})
             grad.Transparency = NumberSequence.new(0.15)
             stroke.Color = col.bot
             stroke.Transparency = 0.4
-            tween(lbl, 0.18, {TextColor3 = TEXT_MAIN})
+            tween(bar, 0.2, {Size = UDim2.fromOffset(3, 0)})
         end
     end
 
@@ -1619,7 +1817,7 @@ function ESPPets.stop()
 end
 
 ----------------------------------------------------------------------
--- SELECTOR ESP PETS (CORREGIDO: nombre principal visible + sub-rows limpias)
+-- SELECTOR ESP PETS
 ----------------------------------------------------------------------
 
 local function addESPPetsRow()
@@ -1793,7 +1991,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS UI (MEJORADO CON MÁS INFO)
+-- TP PETS UI (CON MÁS INFO)
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -1998,7 +2196,6 @@ local function addTPPetsRow()
     boxLayout.SortOrder = Enum.SortOrder.LayoutOrder
     boxLayout.Parent = box
 
-    -- Cabecera
     local header = makeRow(46)
     header.Size = UDim2.new(1, 0, 0, 46)
     header.LayoutOrder = 1
@@ -2042,7 +2239,6 @@ local function addTPPetsRow()
     applyCorner(expandBtn, 6)
     applyStroke(expandBtn, 1, BORDER, 0.5)
 
-    -- Panel filtros rarezas
     local filterPanel = Instance.new("Frame")
     filterPanel.Size = UDim2.new(1, 0, 0, 0)
     filterPanel.BackgroundColor3 = BG_SUB
@@ -2091,7 +2287,6 @@ local function addTPPetsRow()
         Lang.bind(function() renderFilter(info) end)
     end
 
-    -- Filtros de variante (Normal/Oro/Diamante)
     local variantRow = Instance.new("Frame")
     variantRow.Position = UDim2.fromOffset(6, 98)
     variantRow.Size = UDim2.new(1, -12, 0, 24)
@@ -2111,8 +2306,6 @@ local function addTPPetsRow()
     local variantNames = {
         normal = "Normal", oro = "Oro", diamante = "Diamante",
     }
-    local variantButtons = {}
-
     for i, vkey in ipairs(variantOrder) do
         local b = Instance.new("TextButton")
         b.AutoButtonColor = false
@@ -2126,7 +2319,6 @@ local function addTPPetsRow()
         applyCorner(b, 4)
         applyStroke(b, 1, BORDER, 0.5)
         local vgrad = applyGradient(b, Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35), 90)
-        variantButtons[vkey] = {button = b, grad = vgrad}
 
         b.Activated:Connect(function()
             TPVariantFilters[vkey] = not TPVariantFilters[vkey]
@@ -2139,7 +2331,6 @@ local function addTPPetsRow()
         end)
     end
 
-    -- Barra de estado + contador
     local statusBar = Instance.new("Frame")
     statusBar.Size = UDim2.new(1, 0, 0, 30)
     statusBar.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
@@ -2184,7 +2375,6 @@ local function addTPPetsRow()
     end
     setStatus(function() return T("Pulsa BUSCAR para ver las mascotas del mapa") end)
 
-    -- Lista de mascotas
     local list = Instance.new("Frame")
     list.BackgroundTransparency = 1
     list.BorderSizePixel = 0
@@ -2237,9 +2427,7 @@ local function addTPPetsRow()
         for _, e in ipairs(lastList) do
             if tpPasses(e) then table.insert(shown, e) end
         end
-
         counterLbl.Text = string.format("%d / %d", #shown, #lastList)
-
         if #lastList == 0 then
             setStatus(function() return T("No se ha encontrado ninguna mascota ahora mismo") end)
             return
@@ -2441,7 +2629,7 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
--- SPEED HACK CON TIMER (CORREGIDO: título del botón principal visible)
+-- SPEED HACK CON TIMER
 ----------------------------------------------------------------------
 
 local function addSpeedHackRowWithTimer()
@@ -2449,7 +2637,6 @@ local function addSpeedHackRowWithTimer()
     row.AutomaticSize = Enum.AutomaticSize.Y
     row.Size = UDim2.new(1, -10, 0, 46)
 
-    -- Header principal (SIEMPRE visible con "Speed Hack")
     local header = Instance.new("Frame")
     header.BackgroundTransparency = 1
     header.Size = UDim2.new(1, 0, 0, 46)
@@ -2486,7 +2673,6 @@ local function addSpeedHackRowWithTimer()
     bKnob.Parent = btn
     applyCorner(bKnob, 9)
 
-    -- Sub-contenedor (crece con AutomaticSize al abrir)
     local subContainer = Instance.new("Frame")
     subContainer.Position = UDim2.fromOffset(8, 48)
     subContainer.Size = UDim2.new(1, -16, 0, 0)
@@ -2501,7 +2687,6 @@ local function addSpeedHackRowWithTimer()
     subLayout.SortOrder = Enum.SortOrder.LayoutOrder
     subLayout.Parent = subContainer
 
-    -- Título del bloque dentro del sub-contenedor
     local subTitle = Instance.new("TextLabel")
     subTitle.BackgroundTransparency = 1
     subTitle.Size = UDim2.new(1, 0, 0, 16)
@@ -2511,7 +2696,6 @@ local function addSpeedHackRowWithTimer()
     styleText(subTitle, 11, false, RED_TOP, FONT2)
     subTitle.Parent = subContainer
 
-    -- Sub-fila 1: Timer toggle
     local timerRow = Instance.new("Frame")
     timerRow.Size = UDim2.new(1, 0, 0, 40)
     timerRow.BackgroundColor3 = BG_SUB
@@ -2551,7 +2735,6 @@ local function addSpeedHackRowWithTimer()
     timerKnob.Parent = timerBtn
     applyCorner(timerKnob, 8)
 
-    -- Sub-fila 2: Tiempo slider
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, 0, 0, 58)
     sliderRow.BackgroundColor3 = BG_SUB
@@ -2654,7 +2837,6 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    -- Sub-fila 3: Auto Speed slider
     local autoSliderRow = Instance.new("Frame")
     autoSliderRow.Size = UDim2.new(1, 0, 0, 58)
     autoSliderRow.BackgroundColor3 = BG_SUB
@@ -2757,8 +2939,7 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    -- Altura real del sub-container cuando está visible
-    local SUB_HEIGHT = 16 + 6 + 40 + 6 + 58 + 6 + 58 -- 190
+    local SUB_HEIGHT = 16 + 6 + 40 + 6 + 58 + 6 + 58
     local ROW_HEADER = 46
     local ROW_PAD = 8
 
@@ -2768,7 +2949,6 @@ local function addSpeedHackRowWithTimer()
         if speedOn then
             subContainer.Visible = true
             subContainer.Size = UDim2.new(1, -16, 0, 0)
-            -- Animar sub-container y row juntos
             tween(subContainer, 0.24, {Size = UDim2.new(1, -16, 0, SUB_HEIGHT)})
             tween(row, 0.24, {Size = UDim2.new(1, -10, 0, ROW_HEADER + ROW_PAD + SUB_HEIGHT)})
         else
@@ -2879,7 +3059,13 @@ end)
 addESPPetsRow()
 
 addTPPetsRow()
-addPlaceholder("VIP", "VIP 👑")
+
+-- VIP: Tiempo de Carga
+addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer", function(on)
+    State.fastLoadOn = on
+    if on then FastLoad.start() else FastLoad.stop() end
+end)
+
 addLanguageRow()
 addDiscordRow()
 
@@ -2899,7 +3085,6 @@ local iconBtn = makeRedButton(root, "🏰", UDim2.fromOffset(52, 46), UDim2.from
 iconBtn.Name = "MinimizedIcon"
 iconBtn.Visible = false
 
--- Guardar la posición del panel antes de minimizar para que al restaurar quede IGUAL
 local panelPositionBeforeMinimize = panel.Position
 
 local function setMinimized(value)
@@ -2919,7 +3104,6 @@ end
 
 minBtn.Activated:Connect(function() setMinimized(true) end)
 
--- Drag del icono minimizado (solo mueve el icono, NO el panel)
 do
     local pressing = false
     local moved = false
@@ -2950,7 +3134,6 @@ do
         if pressing and isPress(input) then
             pressing = false
             if not moved then
-                -- Restaurar el icono a su posición original y abrir panel sin moverlo
                 iconBtn.Position = iconOriginalPos
                 setMinimized(false)
             end
@@ -2969,6 +3152,7 @@ local function cleanup()
     State.espOn = false
     State.espPetsOn = false
     State.speedTimerOn = false
+    State.fastLoadOn = false
 
     pcall(Good.stop)
     pcall(AutoHit.stop)
@@ -2980,6 +3164,7 @@ local function cleanup()
     pcall(Fly.stop)
     pcall(ESP.stop)
     pcall(ESPPets.stop)
+    pcall(FastLoad.stop)
 
     table.clear(Lang.listeners)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
@@ -2995,7 +3180,6 @@ end
 closeBtn.Activated:Connect(cleanup)
 pcall(function() getgenv().FortalezaHubCleanup = cleanup end)
 
--- Mover ventana
 do
     local dragging = false
     local dragStart, startPos
@@ -3025,7 +3209,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA TOP
+-- PANTALLA DE CARGA (LIMPIA, SIN MARCO GRIS EXTERIOR)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -3035,17 +3219,17 @@ local function playLoadingScreen()
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
     overlay.BackgroundColor3 = BG_DEEP
-    overlay.BackgroundTransparency = 0.05
+    overlay.BackgroundTransparency = 0
     overlay.BorderSizePixel = 0
     overlay.Active = true
     overlay.Parent = gui
 
-    -- Halos rojos en el fondo
+    -- Halos rojos integrados en el fondo
     for i = 1, 3 do
         local halo = Instance.new("ImageLabel")
         halo.AnchorPoint = Vector2.new(0.5, 0.5)
         halo.Position = UDim2.fromScale(0.5, 0.5)
-        halo.Size = UDim2.fromOffset(350 + i * 120, 350 + i * 120)
+        halo.Size = UDim2.fromOffset(400 + i * 140, 400 + i * 140)
         halo.BackgroundTransparency = 1
         halo.Image = "rbxassetid://5028857084"
         halo.ImageColor3 = RED_BOT
@@ -3058,13 +3242,13 @@ local function playLoadingScreen()
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(380, 220)
+    card.Size = UDim2.fromOffset(400, 230)
     card.BackgroundColor3 = BG_PANEL
-    card.BackgroundTransparency = 0.05
+    card.BackgroundTransparency = 0.02
     card.BorderSizePixel = 0
     card.Parent = overlay
     applyCorner(card, 16)
-    applyStroke(card, 1.5, RED_BOT, 0.5)
+    applyStroke(card, 1.5, RED_BOT, 0.55)
 
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
@@ -3073,41 +3257,40 @@ local function playLoadingScreen()
     -- Doble aro giratorio
     local ring1 = Instance.new("Frame")
     ring1.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring1.Position = UDim2.new(0.5, 0, 0, 68)
-    ring1.Size = UDim2.fromOffset(80, 80)
+    ring1.Position = UDim2.new(0.5, 0, 0, 72)
+    ring1.Size = UDim2.fromOffset(84, 84)
     ring1.BackgroundTransparency = 1
     ring1.Parent = card
     local rs1 = Instance.new("UIStroke")
     rs1.Thickness = 3
     rs1.Color = RED_TOP
-    rs1.Transparency = 0.15
+    rs1.Transparency = 0.1
     rs1.Parent = ring1
-    applyCorner(ring1, 40)
+    applyCorner(ring1, 42)
 
     local ring2 = Instance.new("Frame")
     ring2.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring2.Position = UDim2.new(0.5, 0, 0, 68)
-    ring2.Size = UDim2.fromOffset(64, 64)
+    ring2.Position = UDim2.new(0.5, 0, 0, 72)
+    ring2.Size = UDim2.fromOffset(66, 66)
     ring2.BackgroundTransparency = 1
     ring2.Parent = card
     local rs2 = Instance.new("UIStroke")
     rs2.Thickness = 2
     rs2.Color = RED_GLOW
-    rs2.Transparency = 0.4
+    rs2.Transparency = 0.35
     rs2.Parent = ring2
-    applyCorner(ring2, 32)
+    applyCorner(ring2, 33)
 
-    -- Pivotes giratorios
     local pivot1 = Instance.new("Frame")
     pivot1.AnchorPoint = Vector2.new(0.5, 0.5)
-    pivot1.Position = UDim2.new(0.5, 0, 0, 68)
+    pivot1.Position = UDim2.new(0.5, 0, 0, 72)
     pivot1.Size = UDim2.fromOffset(1, 1)
     pivot1.BackgroundTransparency = 1
     pivot1.Parent = card
 
     local dot1 = Instance.new("Frame")
     dot1.AnchorPoint = Vector2.new(0.5, 0.5)
-    dot1.Position = UDim2.fromOffset(0, -40)
+    dot1.Position = UDim2.fromOffset(0, -42)
     dot1.Size = UDim2.fromOffset(10, 10)
     dot1.BackgroundColor3 = TEXT_MAIN
     dot1.BorderSizePixel = 0
@@ -3116,51 +3299,47 @@ local function playLoadingScreen()
 
     local pivot2 = Instance.new("Frame")
     pivot2.AnchorPoint = Vector2.new(0.5, 0.5)
-    pivot2.Position = UDim2.new(0.5, 0, 0, 68)
+    pivot2.Position = UDim2.new(0.5, 0, 0, 72)
     pivot2.Size = UDim2.fromOffset(1, 1)
     pivot2.BackgroundTransparency = 1
     pivot2.Parent = card
 
     local dot2 = Instance.new("Frame")
     dot2.AnchorPoint = Vector2.new(0.5, 0.5)
-    dot2.Position = UDim2.fromOffset(0, -32)
+    dot2.Position = UDim2.fromOffset(0, -33)
     dot2.Size = UDim2.fromOffset(6, 6)
     dot2.BackgroundColor3 = RED_TOP
     dot2.BorderSizePixel = 0
     dot2.Parent = pivot2
     applyCorner(dot2, 3)
 
-    -- Logo central
     local logo = Instance.new("TextLabel")
     logo.BackgroundTransparency = 1
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
-    logo.Position = UDim2.new(0.5, 0, 0, 68)
-    logo.Size = UDim2.fromOffset(52, 52)
+    logo.Position = UDim2.new(0.5, 0, 0, 72)
+    logo.Size = UDim2.fromOffset(54, 54)
     logo.Text = "🏰"
     styleText(logo, 30, true, TEXT_MAIN, FONT)
     logo.Parent = card
 
-    -- Nombre
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.fromOffset(0, 124)
+    nameLbl.Position = UDim2.fromOffset(0, 130)
     nameLbl.Size = UDim2.new(1, 0, 0, 30)
     nameLbl.Text = "FORTALEZA HUB"
     styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
     nameLbl.Parent = card
 
-    -- Estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 154)
+    status.Position = UDim2.fromOffset(0, 160)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = card
 
-    -- Barra
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(28, 184)
+    trackBar.Position = UDim2.fromOffset(28, 192)
     trackBar.Size = UDim2.new(1, -56, 0, 14)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
@@ -3183,16 +3362,14 @@ local function playLoadingScreen()
     shine.BorderSizePixel = 0
     shine.Parent = trackBar
 
-    -- Porcentaje grande
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.Position = UDim2.fromOffset(0, 198)
+    pct.Position = UDim2.fromOffset(0, 208)
     pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
     styleText(pct, 11, false, RED_TOP, FONT)
     pct.Parent = card
 
-    -- Versión
     local ver = Instance.new("TextLabel")
     ver.BackgroundTransparency = 1
     ver.AnchorPoint = Vector2.new(1, 1)
@@ -3203,7 +3380,6 @@ local function playLoadingScreen()
     styleText(ver, 10, false, TEXT_SUB, FONT2)
     ver.Parent = card
 
-    -- Spins
     local spinToken = true
     task.spawn(function()
         while spinToken and card.Parent do
@@ -3213,7 +3389,6 @@ local function playLoadingScreen()
         end
     end)
 
-    -- Shine
     local shineToken = true
     task.spawn(function()
         while shineToken and card.Parent do
@@ -3256,7 +3431,6 @@ local function playLoadingScreen()
     tw.Completed:Wait()
     overlay:Destroy()
 
-    -- Efecto zoom al mostrar
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 300))
     uiScale.Scale = target * 0.85
