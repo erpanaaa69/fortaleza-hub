@@ -1,9 +1,10 @@
 --[[
-    FORTALEZA HUB | V3.8
+    FORTALEZA HUB | V3.9
     Para Delta Executor (Android) - Luau
-    - Loading limpio (terminado)
-    - Tiempo de Carga arreglado (sin prompts a distancia)
-    - Auto Hit funcional a cualquier distancia
+    - Nueva pestaña Principal
+    - Nuevo botón Códigos en Admin Abuse
+    - Auto Hit funcional (100HP)
+    - Tiempo de Carga corregido (solo objetos cercanos)
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -13,7 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.8"
+local VERSION = "3.9"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -61,7 +62,6 @@ local State = {
 -- FUNCIONES
 ----------------------------------------------------------------------
 
--- SPEED
 local Speed = {conn = nil, lastHum = nil, original = 16}
 function Speed.start()
     if Speed.conn then return end
@@ -85,7 +85,6 @@ function Speed.stop()
     Speed.original = 16
 end
 
--- TIMER DE SPEED HACK
 local SpeedTimer = {token = 0, active = false}
 function SpeedTimer.start()
     SpeedTimer.token += 1
@@ -113,7 +112,6 @@ function SpeedTimer.stop()
     SpeedTimer.active = false
 end
 
--- SALTO
 local Jump = {conn = nil, lastHum = nil, origPower = 50, origHeight = 7.2}
 function Jump.start()
     if Jump.conn then return end
@@ -145,7 +143,6 @@ function Jump.stop()
     Jump.origHeight = 7.2
 end
 
--- SALTO INFINITO
 local InfJump = {conn = nil, last = 0}
 function InfJump.start()
     if InfJump.conn then return end
@@ -169,7 +166,6 @@ function InfJump.stop()
     if InfJump.conn then InfJump.conn:Disconnect() InfJump.conn = nil end
 end
 
--- NOCLIP
 local Noclip = {conn = nil, changed = setmetatable({}, {__mode = "k"})}
 function Noclip.start()
     if Noclip.conn then return end
@@ -192,7 +188,6 @@ function Noclip.stop()
     Noclip.changed = setmetatable({}, {__mode = "k"})
 end
 
--- VUELO
 local Fly = {conn = nil, att = nil, lv = nil}
 local function flyClearObjects()
     if Fly.lv then Fly.lv:Destroy() Fly.lv = nil end
@@ -245,7 +240,6 @@ function Fly.stop()
     flyClearObjects()
 end
 
--- GOOD MODE
 local Good = {healthConn = nil, charConn = nil, loop = nil, walk = 16, jumpPower = 50, jumpHeight = 7.2, anchoredChanged = {}}
 local function goodSaveStats(hum)
     if hum.WalkSpeed > 0 then Good.walk = hum.WalkSpeed end
@@ -313,15 +307,15 @@ function Good.stop()
 end
 
 ----------------------------------------------------------------------
--- AUTO HIT FUNCIONAL A CUALQUIER DISTANCIA (arreglado)
+-- AUTO HIT (FUNCIONAL - 100 HP)
 ----------------------------------------------------------------------
 
 local AutoHit = {
     token = 0,
     npcs = {},
     lastScan = 0,
-    range = 9999,       -- por defecto cualquier distancia
-    cooldown = 0.1,
+    range = 9999,
+    cooldown = 0.08,
     lastHit = 0,
 }
 
@@ -353,14 +347,16 @@ local function autoHitFire(tool, npcRoot)
 
     local origCF = handle.CFrame
     local origAnchored = handle.Anchored
+    local origCanCollide = handle.CanCollide
 
-    -- Teletransportar Handle justo al objetivo para golpear sin importar distancia
+    -- Mover el Handle directamente al NPC
     pcall(function()
         handle.Anchored = true
+        handle.CanCollide = false
         handle.CFrame = CFrame.new(npcRoot.Position)
     end)
 
-    -- Activar arma
+    -- Activar el arma
     pcall(function() tool:Activate() end)
 
     -- Simular toque físico
@@ -372,13 +368,14 @@ local function autoHitFire(tool, npcRoot)
         end
     end)
 
-    task.wait(0.03)
+    -- Esperar a que el servidor registre el daño
+    task.wait(0.12)
 
-    -- Restaurar Handle
     if handle and handle.Parent then
         pcall(function()
             handle.CFrame = origCF
             handle.Anchored = origAnchored
+            handle.CanCollide = origCanCollide
         end)
     end
 end
@@ -436,7 +433,7 @@ function AutoHit.stop()
 end
 
 ----------------------------------------------------------------------
--- TIEMPO DE CARGA (Fast Load) - ARREGLADO SIN PROMPTS A DISTANCIA
+-- TIEMPO DE CARGA CORREGIDO (solo objetos cercanos)
 ----------------------------------------------------------------------
 
 local FastLoad = {
@@ -446,56 +443,63 @@ local FastLoad = {
     origTweenCreate = nil,
 }
 
-local function hookPrompt(prompt)
-    if prompt:IsA("ProximityPrompt") then
-        if FastLoad.origPrompt[prompt] == nil then
-            FastLoad.origPrompt[prompt] = prompt.HoldDuration
-        end
-        pcall(function()
-            prompt.HoldDuration = 0 -- Solo quita el tiempo de mantener pulsado
-        end)
-    end
+local function getNearbyPromptDistance()
+    local root = getRoot()
+    if not root then return 15 end
+    return 15 -- radio de 15 studs alrededor del jugador
 end
 
-local function hookAllPrompts()
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("ProximityPrompt") then
-            hookPrompt(d)
+local function fastLoadLoop(myToken)
+    task.spawn(function()
+        while FastLoad.token == myToken and State.fastLoadOn do
+            local root = getRoot()
+            if root then
+                local radius = 15
+                for _, d in ipairs(workspace:GetDescendants()) do
+                    if d:IsA("ProximityPrompt") then
+                        local parentPart = d.Parent
+                        if parentPart and parentPart:IsA("BasePart") then
+                            local dist = (parentPart.Position - root.Position).Magnitude
+                            if dist <= radius then
+                                if FastLoad.origPrompt[d] == nil then
+                                    FastLoad.origPrompt[d] = d.HoldDuration
+                                end
+                                pcall(function() d.HoldDuration = 0 end)
+                            end
+                        end
+                    end
+                end
+            end
+            task.wait(0.25)
         end
-    end
+    end)
 end
 
 function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
 
-    pcall(hookAllPrompts)
+    -- Escanear prompts cercanos en loop
+    fastLoadLoop(myToken)
 
-    -- Detectar nuevos prompts sin tocar distancia ni línea de visión
-    local addedConn
-    addedConn = workspace.DescendantAdded:Connect(function(d)
-        if FastLoad.token ~= myToken then
-            addedConn:Disconnect()
-            return
-        end
-        if d:IsA("ProximityPrompt") then
-            hookPrompt(d)
-        end
-    end)
-    table.insert(FastLoad.conns, addedConn)
-
-    -- Hook ProximityPromptService para que se complete al instante
+    -- Hook ProximityPromptService para prompts nuevos
     local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
     if ok and pps then
         local c = pps.PromptShown:Connect(function(prompt)
             if State.fastLoadOn then
-                pcall(function() prompt.HoldDuration = 0 end)
+                local root = getRoot()
+                local parentPart = prompt.Parent
+                if root and parentPart and parentPart:IsA("BasePart") then
+                    if (parentPart.Position - root.Position).Magnitude <= 15 then
+                        pcall(function() prompt.HoldDuration = 0 end)
+                    end
+                end
             end
         end)
         table.insert(FastLoad.conns, c)
     end
 
-    -- Acelerar tweens de UI/barras de carga
+    -- Acelerar tweens de UI de carga
     if not FastLoad.origTweenCreate then
         FastLoad.origTweenCreate = TweenService.Create
         local origCreate = TweenService.Create
@@ -530,6 +534,67 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
+-- CÓDIGOS (escanea códigos de 6 dígitos en el mapa)
+----------------------------------------------------------------------
+
+local Codes = {
+    token = 0,
+    found = {},
+}
+
+local function codeScan()
+    local list = {}
+    local seen = {}
+
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextBox") or d:IsA("TextButton") then
+            local text = d.Text or ""
+            if text:match("^%d%d%d%d%d%d$") then
+                if not seen[text] then
+                    seen[text] = true
+                    local pos = "?"
+                    local parent = d.Parent
+                    while parent and parent ~= workspace do
+                        if parent:IsA("BasePart") then
+                            pos = string.format("(%.0f, %.0f, %.0f)", parent.Position.X, parent.Position.Y, parent.Position.Z)
+                            break
+                        end
+                        parent = parent.Parent
+                    end
+                    table.insert(list, {code = text, pos = pos, obj = d})
+                end
+            end
+        elseif d:IsA("StringValue") then
+            local text = d.Value or ""
+            if text:match("^%d%d%d%d%d%d$") then
+                if not seen[text] then
+                    seen[text] = true
+                    table.insert(list, {code = text, pos = "?", obj = d})
+                end
+            end
+        elseif d:IsA("ProximityPrompt") then
+            local full = (d.ObjectText or "") .. " " .. (d.ActionText or "")
+            if full:find("codigo", 1, true) or full:find("code", 1, true)
+                or full:find("canje", 1, true) or full:find("redeem", 1, true) then
+                local code = full:match("%d%d%d%d%d%d")
+                if code and not seen[code] then
+                    seen[code] = true
+                    local parentPart = d.Parent
+                    local pos = "?"
+                    if parentPart and parentPart:IsA("BasePart") then
+                        pos = string.format("(%.0f, %.0f, %.0f)", parentPart.Position.X, parentPart.Position.Y, parentPart.Position.Z)
+                    end
+                    table.insert(list, {code = code, pos = pos, obj = d})
+                end
+            end
+        end
+    end
+
+    Codes.found = list
+    return list
+end
+
+----------------------------------------------------------------------
 -- PALETA Y HELPERS
 ----------------------------------------------------------------------
 
@@ -555,6 +620,7 @@ local FONT = Enum.Font.GothamBold
 local FONT2 = Enum.Font.GothamSemibold
 
 local TAB_COLORS = {
+    PRINCIPAL = {top = Color3.fromRGB(110, 235, 90), bot = Color3.fromRGB(25, 130, 25)},
     PVP = {top = Color3.fromRGB(255, 80, 80), bot = Color3.fromRGB(140, 10, 10)},
     UTILIDAD = {top = Color3.fromRGB(255, 140, 60), bot = Color3.fromRGB(150, 60, 0)},
     DISCORD = {top = Color3.fromRGB(150, 110, 255), bot = Color3.fromRGB(70, 30, 160)},
@@ -686,6 +752,8 @@ local Lang = {
         ["Iniciando núcleo..."] = "Starting core...",
         ["Conectando..."] = "Connecting...",
         ["Tiempo de Carga"] = "Loading Time",
+        ["Códigos"] = "Codes",
+        ["Principal"] = "Main",
     },
 }
 
@@ -745,7 +813,7 @@ root.Name = "Root"
 root.BackgroundTransparency = 1
 root.AnchorPoint = Vector2.new(0.5, 0.5)
 root.Position = UDim2.new(0.5, 0, 0.5, 0)
-root.Size = UDim2.fromOffset(560, 300)
+root.Size = UDim2.fromOffset(560, 340)
 root.Parent = gui
 
 local uiScale = Instance.new("UIScale")
@@ -754,12 +822,12 @@ uiScale.Parent = root
 local function updateScale()
     local vp = gui.AbsoluteSize
     if vp.X <= 0 or vp.Y <= 0 then return end
-    uiScale.Scale = math.max(0.42, math.min(1, (vp.X * 0.94) / 560, (vp.Y * 0.9) / 300))
+    uiScale.Scale = math.max(0.42, math.min(1, (vp.X * 0.94) / 560, (vp.Y * 0.9) / 340))
 end
 updateScale()
 track(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale))
 
-local PANEL_W, PANEL_H, BAR_H = 330, 270, 46
+local PANEL_W, PANEL_H, BAR_H = 330, 310, 46
 
 local panel = Instance.new("Frame")
 panel.Name = "Panel"
@@ -948,7 +1016,7 @@ listLayout.Parent = scroll
 
 local rows = {}
 local rowOrder = 0
-local currentTab = "PVP"
+local currentTab = "PRINCIPAL"
 local tabButtons = {}
 
 local noResults = Instance.new("TextLabel")
@@ -1208,7 +1276,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES
+-- PESTAÑAS LATERALES (con nueva Principal)
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1217,7 +1285,7 @@ local function selectTab(tab)
 end
 
 local function addTabButton(tab, text, x, y)
-    local col = TAB_COLORS[tab] or TAB_COLORS.PVP
+    local col = TAB_COLORS[tab] or TAB_COLORS.PRINCIPAL
 
     local btn = Instance.new("TextButton")
     btn.Name = "Tab_" .. tab
@@ -1247,7 +1315,7 @@ local function addTabButton(tab, text, x, y)
     lbl.Size = UDim2.fromScale(1, 1)
     lbl.Text = text
     lbl.TextWrapped = true
-    styleText(lbl, 19, true, TEXT_MAIN, FONT)
+    styleText(lbl, 18, true, TEXT_MAIN, FONT)
     lbl.Parent = btn
     Lang.bind(function() lbl.Text = T(text) end)
 
@@ -1283,8 +1351,10 @@ local function addTabButton(tab, text, x, y)
     return btn
 end
 
-addTabButton("PVP", "⚔️ PVP", 0, 44)
-addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 100)
+-- Nueva pestaña Principal arriba a la izquierda
+addTabButton("PRINCIPAL", "🏠 PRINCIPAL", 0, 0)
+addTabButton("PVP", "⚔️ PVP", 0, 52)
+addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 108)
 addTabButton("DISCORD", "💬 DISCORD", 452, -12)
 addTabButton("ADMIN", "🔥 ADMIN", 452, 44)
 addTabButton("VIP", "👑 VIP", 452, 100)
@@ -2507,6 +2577,147 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
+-- CÓDIGOS UI (NUEVO EN ADMIN)
+----------------------------------------------------------------------
+
+local function addCodesRow()
+    local box = Instance.new("Frame")
+    box.Name = "Codigos"
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = 0
+    box.Size = UDim2.new(1, -10, 0, 0)
+    box.AutomaticSize = Enum.AutomaticSize.Y
+
+    local boxLayout = Instance.new("UIListLayout")
+    boxLayout.Padding = UDim.new(0, 6)
+    boxLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    boxLayout.Parent = box
+
+    local header = makeRow(46)
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.LayoutOrder = 1
+    header.Parent = box
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(12, 0)
+    label.Size = UDim2.new(1, -130, 1, 0)
+    label.Text = "Códigos"
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 14, false, TEXT_MAIN, FONT2)
+    label.Parent = header
+
+    local scanBtn = Instance.new("TextButton")
+    scanBtn.AutoButtonColor = false
+    scanBtn.BackgroundColor3 = RED_TOP
+    scanBtn.BorderSizePixel = 0
+    scanBtn.AnchorPoint = Vector2.new(1, 0.5)
+    scanBtn.Position = UDim2.new(1, -10, 0.5, 0)
+    scanBtn.Size = UDim2.fromOffset(110, 30)
+    scanBtn.Text = "BUSCAR CÓDIGOS"
+    styleText(scanBtn, 11, true, TEXT_MAIN, FONT)
+    scanBtn.Parent = header
+    applyCorner(scanBtn, 7)
+    applyGradient(scanBtn, RED_TOP, RED_BOT, 90)
+    scanBtn.MouseEnter:Connect(function() tween(scanBtn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 90, 90)}) end)
+    scanBtn.MouseLeave:Connect(function() tween(scanBtn, 0.12, {BackgroundColor3 = RED_TOP}) end)
+
+    local status = Instance.new("TextLabel")
+    status.BackgroundTransparency = 1
+    status.Size = UDim2.new(1, 0, 0, 22)
+    status.LayoutOrder = 2
+    status.TextWrapped = true
+    status.Text = "Pulsa BUSCAR CÓDIGOS para escanear el mapa"
+    styleText(status, 12, true, TEXT_SUB, FONT2)
+    status.Parent = box
+
+    local list = Instance.new("Frame")
+    list.BackgroundTransparency = 1
+    list.BorderSizePixel = 0
+    list.Size = UDim2.new(1, 0, 0, 0)
+    list.AutomaticSize = Enum.AutomaticSize.Y
+    list.LayoutOrder = 3
+    list.Parent = box
+
+    local listLayoutInner = Instance.new("UIListLayout")
+    listLayoutInner.Padding = UDim.new(0, 6)
+    listLayoutInner.SortOrder = Enum.SortOrder.LayoutOrder
+    listLayoutInner.Parent = list
+
+    local function clearList()
+        for _, child in ipairs(list:GetChildren()) do
+            if child:IsA("GuiButton") then child:Destroy() end
+        end
+    end
+
+    local function copyCode(code)
+        local copy = setclipboard or toclipboard
+        if copy then pcall(copy, code) end
+        status.Text = "✓ Código copiado: " .. code
+    end
+
+    local function renderCodes(listData)
+        clearList()
+        if #listData == 0 then
+            status.Text = "No se encontraron códigos en el mapa"
+            return
+        end
+        status.Text = string.format("%d códigos encontrados · toca uno para copiar", #listData)
+
+        for i, item in ipairs(listData) do
+            local btn = Instance.new("TextButton")
+            btn.AutoButtonColor = false
+            btn.BackgroundColor3 = BG_ROW
+            btn.BorderSizePixel = 0
+            btn.Size = UDim2.new(1, 0, 0, 48)
+            btn.Text = ""
+            btn.LayoutOrder = i
+            btn.Parent = list
+            applyCorner(btn, 8)
+            applyStroke(btn, 1, BORDER, 0.5)
+            btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(45, 20, 22)}) end)
+            btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = BG_ROW}) end)
+
+            local codeLbl = Instance.new("TextLabel")
+            codeLbl.BackgroundTransparency = 1
+            codeLbl.Position = UDim2.fromOffset(10, 4)
+            codeLbl.Size = UDim2.new(1, -20, 0, 22)
+            codeLbl.TextXAlignment = Enum.TextXAlignment.Left
+            codeLbl.Text = "🔑 " .. item.code
+            styleText(codeLbl, 15, true, RED_TOP, FONT)
+            codeLbl.Parent = btn
+
+            local posLbl = Instance.new("TextLabel")
+            posLbl.BackgroundTransparency = 1
+            posLbl.Position = UDim2.fromOffset(10, 26)
+            posLbl.Size = UDim2.new(1, -20, 0, 16)
+            posLbl.TextXAlignment = Enum.TextXAlignment.Left
+            posLbl.Text = "Pos: " .. tostring(item.pos)
+            styleText(posLbl, 11, true, TEXT_SUB, FONT2)
+            posLbl.Parent = btn
+
+            btn.Activated:Connect(function()
+                copyCode(item.code)
+            end)
+        end
+    end
+
+    scanBtn.Activated:Connect(function()
+        status.Text = "Escaneando mapa..."
+        task.wait()
+        local ok, result = pcall(codeScan)
+        if not ok then
+            status.Text = "Error al buscar códigos"
+            warn("[FortalezaHub] Error en codeScan: " .. tostring(result))
+            return
+        end
+        renderCodes(result)
+    end)
+
+    registerRow(box, "ADMIN", "Codigos codes codigo canjear redeem 6 digitos")
+end
+
+----------------------------------------------------------------------
 -- DISCORD
 ----------------------------------------------------------------------
 
@@ -3031,6 +3242,10 @@ end
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
+-- Principal (placeholder)
+addPlaceholder("PRINCIPAL", "🏠 PRINCIPAL")
+
+-- PVP
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
     State.goodOn = on
     if on then Good.start() else Good.stop() end
@@ -3043,6 +3258,7 @@ addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 9999, Au
     AutoHit.range = v
 end)
 
+-- Utilidad
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     State.noclipOn = on
     if on then Noclip.start() else Noclip.stop() end
@@ -3075,14 +3291,20 @@ addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on
 end)
 addESPPetsRow()
 
+-- Admin
 addTPPetsRow()
+addCodesRow()
 
+-- VIP
 addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer", function(on)
     State.fastLoadOn = on
     if on then FastLoad.start() else FastLoad.stop() end
 end)
 
+-- Config
 addLanguageRow()
+
+-- Discord
 addDiscordRow()
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
@@ -3225,7 +3447,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA (LIMPIA Y CORREGIDA)
+-- PANTALLA DE CARGA
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -3368,7 +3590,7 @@ local function playLoadingScreen()
     overlay:Destroy()
 
     root.Visible = true
-    local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 300))
+    local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 340))
     uiScale.Scale = target * 0.85
     tween(uiScale, 0.25, {Scale = target}, Enum.EasingStyle.Back)
 end
@@ -3391,7 +3613,7 @@ task.delay(4, function()
     end
 end)
 
-selectTab("PVP")
+selectTab("PRINCIPAL")
 refresh()
 
 print("[FortalezaHub] v" .. VERSION .. " cargado")
