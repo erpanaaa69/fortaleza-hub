@@ -1,9 +1,9 @@
 --[[
-    FORTALEZA HUB | V3.7
+    FORTALEZA HUB | V3.8
     Para Delta Executor (Android) - Luau
-    - Loading 100% limpio sin marco gris
-    - Tiempo de Carga funcional
-    - Auto Hit con rango real funcional
+    - Loading limpio (terminado)
+    - Tiempo de Carga arreglado (sin prompts a distancia)
+    - Auto Hit funcional a cualquier distancia
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -13,7 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.7"
+local VERSION = "3.8"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -313,15 +313,15 @@ function Good.stop()
 end
 
 ----------------------------------------------------------------------
--- AUTO HIT FUNCIONAL CON RANGO REAL
+-- AUTO HIT FUNCIONAL A CUALQUIER DISTANCIA (arreglado)
 ----------------------------------------------------------------------
 
 local AutoHit = {
     token = 0,
     npcs = {},
     lastScan = 0,
-    range = 12,
-    cooldown = 0.12,
+    range = 9999,       -- por defecto cualquier distancia
+    cooldown = 0.1,
     lastHit = 0,
 }
 
@@ -352,20 +352,18 @@ local function autoHitFire(tool, npcRoot)
     end
 
     local origCF = handle.CFrame
-    local origParent = handle.Parent
     local origAnchored = handle.Anchored
 
-    -- Mover el Handle hacia el objetivo para acortar la distancia del hitbox
-    local mid = root.Position:Lerp(npcRoot.Position, 0.85)
+    -- Teletransportar Handle justo al objetivo para golpear sin importar distancia
     pcall(function()
         handle.Anchored = true
-        handle.CFrame = CFrame.new(mid)
+        handle.CFrame = CFrame.new(npcRoot.Position)
     end)
 
-    -- Activar tool
+    -- Activar arma
     pcall(function() tool:Activate() end)
 
-    -- Simular toque físico si está disponible
+    -- Simular toque físico
     pcall(function()
         if typeof(firetouchinterest) == "function" then
             firetouchinterest(handle, npcRoot, 0)
@@ -374,10 +372,10 @@ local function autoHitFire(tool, npcRoot)
         end
     end)
 
-    task.wait(0.04)
+    task.wait(0.03)
 
-    -- Restaurar handle
-    if handle and handle.Parent == origParent then
+    -- Restaurar Handle
+    if handle and handle.Parent then
         pcall(function()
             handle.CFrame = origCF
             handle.Anchored = origAnchored
@@ -392,7 +390,7 @@ function AutoHit.start()
 
     task.spawn(function()
         while AutoHit.token == myToken and State.autoHitOn do
-            if os.clock() - AutoHit.lastScan > 1.5 then
+            if os.clock() - AutoHit.lastScan > 1 then
                 pcall(autoHitScan)
             end
 
@@ -426,7 +424,7 @@ function AutoHit.start()
                 end
             end
 
-            task.wait(0.06)
+            task.wait(0.05)
         end
     end)
 end
@@ -438,31 +436,31 @@ function AutoHit.stop()
 end
 
 ----------------------------------------------------------------------
--- TIEMPO DE CARGA (Fast Load)
+-- TIEMPO DE CARGA (Fast Load) - ARREGLADO SIN PROMPTS A DISTANCIA
 ----------------------------------------------------------------------
 
 local FastLoad = {
     conns = {},
     token = 0,
     origPrompt = setmetatable({}, {__mode = "k"}),
-    origTaskWait = nil,
-    origDelay = nil,
     origTweenCreate = nil,
-    origPromptService = nil,
 }
 
-local function hookPrompts()
+local function hookPrompt(prompt)
+    if prompt:IsA("ProximityPrompt") then
+        if FastLoad.origPrompt[prompt] == nil then
+            FastLoad.origPrompt[prompt] = prompt.HoldDuration
+        end
+        pcall(function()
+            prompt.HoldDuration = 0 -- Solo quita el tiempo de mantener pulsado
+        end)
+    end
+end
+
+local function hookAllPrompts()
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("ProximityPrompt") then
-            if FastLoad.origPrompt[d] == nil then
-                FastLoad.origPrompt[d] = d.HoldDuration
-            end
-            pcall(function()
-                d.HoldDuration = 0
-                d.RequiresLineOfSight = false
-                d.MaxActivationDistance = math.huge
-                d.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
-            end)
+            hookPrompt(d)
         end
     end
 end
@@ -471,9 +469,9 @@ function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
 
-    pcall(hookPrompts)
+    pcall(hookAllPrompts)
 
-    -- Nuevos prompts
+    -- Detectar nuevos prompts sin tocar distancia ni línea de visión
     local addedConn
     addedConn = workspace.DescendantAdded:Connect(function(d)
         if FastLoad.token ~= myToken then
@@ -481,20 +479,23 @@ function FastLoad.start()
             return
         end
         if d:IsA("ProximityPrompt") then
-            if FastLoad.origPrompt[d] == nil then
-                FastLoad.origPrompt[d] = d.HoldDuration
-            end
-            pcall(function()
-                d.HoldDuration = 0
-                d.RequiresLineOfSight = false
-                d.MaxActivationDistance = math.huge
-                d.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
-            end)
+            hookPrompt(d)
         end
     end)
     table.insert(FastLoad.conns, addedConn)
 
-    -- Acelerar TweenService
+    -- Hook ProximityPromptService para que se complete al instante
+    local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
+    if ok and pps then
+        local c = pps.PromptShown:Connect(function(prompt)
+            if State.fastLoadOn then
+                pcall(function() prompt.HoldDuration = 0 end)
+            end
+        end)
+        table.insert(FastLoad.conns, c)
+    end
+
+    -- Acelerar tweens de UI/barras de carga
     if not FastLoad.origTweenCreate then
         FastLoad.origTweenCreate = TweenService.Create
         local origCreate = TweenService.Create
@@ -506,57 +507,6 @@ function FastLoad.start()
             return origCreate(self, obj, ti, props)
         end
     end
-
-    -- Acelerar task.wait y wait
-    if not FastLoad.origTaskWait then
-        FastLoad.origTaskWait = task.wait
-        local origWait = task.wait
-        task.wait = function(t)
-            if State.fastLoadOn and type(t) == "number" and t > 0 and t <= 5 then
-                return origWait(t * 0.05)
-            end
-            return origWait(t)
-        end
-    end
-
-    -- Acelerar ProximityPromptService
-    local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
-    if ok and pps then
-        local c = pps.PromptShown:Connect(function(prompt)
-            if State.fastLoadOn then
-                pcall(function() prompt.HoldDuration = 0 end)
-            end
-        end)
-        table.insert(FastLoad.conns, c)
-    end
-
-    -- Acelerar barras de carga de UI
-    task.spawn(function()
-        while FastLoad.token == myToken and State.fastLoadOn do
-            local pg = LocalPlayer:FindFirstChild("PlayerGui")
-            if pg then
-                for _, d in ipairs(pg:GetDescendants()) do
-                    if d:IsA("Frame") then
-                        local n = string.lower(d.Name)
-                        if n:find("loading") or n:find("progress") or n:find("carga")
-                            or n:find("loader") or n:find("bar") then
-                            pcall(function()
-                                if d.Size.X.Scale < 1 and d.Size.Y.Scale > 0 then
-                                    d.Size = UDim2.new(1, 0, d.Size.Y.Scale, d.Size.Y.Offset)
-                                end
-                            end)
-                        end
-                    elseif d:IsA("NumberValue") or d:IsA("IntValue") then
-                        local n = string.lower(d.Name)
-                        if n:find("time") or n:find("wait") or n:find("cooldown") or n:find("delay") then
-                            pcall(function() d.Value = 0 end)
-                        end
-                    end
-                end
-            end
-            task.wait(0.35)
-        end
-    end)
 end
 
 function FastLoad.stop()
@@ -568,18 +518,11 @@ function FastLoad.stop()
 
     for prompt, orig in pairs(FastLoad.origPrompt) do
         if prompt and prompt.Parent then
-            pcall(function()
-                prompt.HoldDuration = orig
-                prompt.RequiresLineOfSight = true
-            end)
+            pcall(function() prompt.HoldDuration = orig end)
         end
     end
     table.clear(FastLoad.origPrompt)
 
-    if FastLoad.origTaskWait then
-        task.wait = FastLoad.origTaskWait
-        FastLoad.origTaskWait = nil
-    end
     if FastLoad.origTweenCreate then
         TweenService.Create = FastLoad.origTweenCreate
         FastLoad.origTweenCreate = nil
@@ -3096,7 +3039,7 @@ addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     State.autoHitOn = on
     if on then AutoHit.start() else AutoHit.stop() end
 end)
-addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 60, AutoHit.range, function(v)
+addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 9999, AutoHit.range, function(v)
     AutoHit.range = v
 end)
 
@@ -3282,13 +3225,12 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA (100% OPACA, SIN BORDES NI MARCOS GRISES)
+-- PANTALLA DE CARGA (LIMPIA Y CORREGIDA)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
     root.Visible = false
 
-    -- Overlay 100% opaco, sin UIStroke, sin bordes redondeados, sin CanvasGroup
     local overlay = Instance.new("Frame")
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
@@ -3299,7 +3241,6 @@ local function playLoadingScreen()
     overlay.ZIndex = 100
     overlay.Parent = gui
 
-    -- Tarjeta central 100% opaca, sin UIStroke exterior
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
@@ -3314,7 +3255,6 @@ local function playLoadingScreen()
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    -- Aro
     local ring = Instance.new("Frame")
     ring.AnchorPoint = Vector2.new(0.5, 0.5)
     ring.Position = UDim2.new(0.5, 0, 0, 72)
@@ -3425,7 +3365,6 @@ local function playLoadingScreen()
         return
     end
 
-    -- Destruir overlay directamente antes de mostrar menú (cero residuos)
     overlay:Destroy()
 
     root.Visible = true
