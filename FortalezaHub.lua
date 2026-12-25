@@ -1,8 +1,9 @@
 --[[
-    FORTALEZA HUB | V3.4
+    FORTALEZA HUB | V3.5
     Para Delta Executor (Android) - Luau
-    Interfaz ultra detallada Negro + Rojo, loading limpio sin marco gris
-    y Tiempo de Carga funcional en VIP.
+    - Loading limpio sin marco gris exterior
+    - Tiempo de Carga funcional (hooks seguros + Prompts)
+    - Rendimiento optimizado (conexiones perezosas + caches)
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -12,7 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.4"
+local VERSION = "3.5"
 
 -- Evitar duplicados
 do
@@ -58,7 +59,7 @@ local State = {
 }
 
 ----------------------------------------------------------------------
--- FUNCIONES
+-- FUNCIONES (conexiones perezosas: solo activas si el módulo está ON)
 ----------------------------------------------------------------------
 
 -- SPEED
@@ -368,69 +369,24 @@ function AutoHit.stop()
     table.clear(AutoHit.npcs)
 end
 
--- TIEMPO DE CARGA (Fast Load / Skip Timers)
+----------------------------------------------------------------------
+-- TIEMPO DE CARGA (Fast Load) - REESCRITO
+----------------------------------------------------------------------
+
 local FastLoad = {
-    conn = nil,
-    hookConn = nil,
+    conns = {},
     token = 0,
-    originalPrompt = {},
+    origPrompt = setmetatable({}, {__mode = "k"}),
+    origFire = nil,
 }
 
-local function applyPromptFastLoad(prompt)
-    if prompt:IsA("ProximityPrompt") then
-        if State.fastLoadOn then
-            if FastLoad.originalPrompt[prompt] == nil then
-                FastLoad.originalPrompt[prompt] = {
-                    HoldDuration = prompt.HoldDuration,
-                    MaxActivationDistance = prompt.MaxActivationDistance,
-                }
-            end
-            pcall(function() prompt.HoldDuration = 0 end)
-        else
-            local orig = FastLoad.originalPrompt[prompt]
-            if orig then
-                pcall(function()
-                    prompt.HoldDuration = orig.HoldDuration
-                end)
-                FastLoad.originalPrompt[prompt] = nil
-            end
-        end
-    end
-end
-
-local function scanPrompts()
+local function hookPrompts()
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("ProximityPrompt") then
-            applyPromptFastLoad(d)
-        end
-    end
-    for _, d in ipairs(LocalPlayer:WaitForChild("PlayerGui"):GetDescendants()) do
-        if d:IsA("ProximityPrompt") then
-            applyPromptFastLoad(d)
-        end
-    end
-end
-
--- Fuerza progreso de barras de carga en UI (ProgressBar / Frame con nombre de carga)
-local function forceLoadingBars()
-    local roots = {}
-    pcall(function() table.insert(roots, LocalPlayer:WaitForChild("PlayerGui")) end)
-    pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
-
-    for _, r in ipairs(roots) do
-        for _, d in ipairs(r:GetDescendants()) do
-            if d:IsA("GuiObject") then
-                local n = string.lower(d.Name)
-                local isLoadBar = n:find("load") or n:find("progres")
-                    or n:find("carga") or n:find("spin") or n:find("timer")
-                if isLoadBar and d:IsA("Frame") or d:IsA("ImageLabel") then
-                    pcall(function()
-                        if d.Size.Y.Scale > 0 and d.Size.X.Scale < 1 then
-                            d.Size = UDim2.new(1, 0, d.Size.Y.Scale, d.Size.Y.Offset)
-                        end
-                    end)
-                end
+            if FastLoad.origPrompt[d] == nil then
+                FastLoad.origPrompt[d] = d.HoldDuration
             end
+            pcall(function() d.HoldDuration = 0 end)
         end
     end
 end
@@ -439,62 +395,113 @@ function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
 
-    -- 1) Escanear ProximityPrompts inmediato + cada 0.25s
-    pcall(scanPrompts)
+    -- 1) Poner HoldDuration = 0 a todos los prompts existentes
+    pcall(hookPrompts)
 
-    -- 2) Acelerar barras de carga UI de forma continua
-    task.spawn(function()
-        while FastLoad.token == myToken and State.fastLoadOn do
-            pcall(scanPrompts)
-            pcall(forceLoadingBars)
-            task.wait(0.25)
+    -- 2) Escuchar nuevos prompts
+    local addedConn
+    addedConn = workspace.DescendantAdded:Connect(function(d)
+        if FastLoad.token ~= myToken then
+            addedConn:Disconnect()
+            return
+        end
+        if d:IsA("ProximityPrompt") then
+            if FastLoad.origPrompt[d] == nil then
+                FastLoad.origPrompt[d] = d.HoldDuration
+            end
+            pcall(function() d.HoldDuration = 0 end)
         end
     end)
+    table.insert(FastLoad.conns, addedConn)
 
-    -- 3) Hook global a ProximityPromptService (para nuevos prompts)
-    if not FastLoad.hookConn then
-        local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
-        if ok and pps then
-            FastLoad.hookConn = pps.PromptShown:Connect(function(prompt)
-                if State.fastLoadOn then
-                    pcall(function() prompt.HoldDuration = 0 end)
-                end
-            end)
-            table.insert(connections, FastLoad.hookConn)
+    -- 3) Hook TweenService:Create para acelerar animaciones de UI
+    local ts = TweenService
+    if not FastLoad.origTweenCreate then
+        FastLoad.origTweenCreate = ts.Create
+        local origCreate = ts.Create
+        ts.Create = function(self, obj, ti, props)
+            if State.fastLoadOn and ti then
+                local newTi = TweenInfo.new(0.01, ti.EasingStyle, ti.EasingDirection, ti.RepeatCount, ti.Reverses, ti.DelayTime)
+                return origCreate(self, obj, newTi, props)
+            end
+            return origCreate(self, obj, ti, props)
         end
     end
 
-    -- 4) Hook DescendantAdded en workspace para prompts nuevos
-    if not FastLoad.conn then
-        FastLoad.conn = workspace.DescendantAdded:Connect(function(d)
-            if not State.fastLoadOn then return end
-            if d:IsA("ProximityPrompt") then
-                pcall(function() d.HoldDuration = 0 end)
+    -- 4) Hook task.wait / wait para acelerar esperas muy cortas (solo si son de carga)
+    --    Se reduce un 80% si el tiempo es menor a 5s
+    if not FastLoad.origTaskWait then
+        FastLoad.origTaskWait = task.wait
+        local origWait = task.wait
+        task.wait = function(t)
+            if State.fastLoadOn and type(t) == "number" and t > 0 and t <= 5 then
+                return origWait(t * 0.1)
+            end
+            return origWait(t)
+        end
+    end
+
+    -- 5) Acelerar barras de carga (UI) sin romper Frames genéricos
+    task.spawn(function()
+        while FastLoad.token == myToken and State.fastLoadOn do
+            local pg = LocalPlayer:FindFirstChild("PlayerGui")
+            if pg then
+                for _, d in ipairs(pg:GetDescendants()) do
+                    if d:IsA("Frame") then
+                        local n = string.lower(d.Name)
+                        if n:find("loading") or n:find("progress") or n:find("carga")
+                            or n:find("loader") then
+                            pcall(function()
+                                if d.Size.X.Scale < 1 and d.Size.Y.Scale > 0 then
+                                    d.Size = UDim2.new(1, 0, d.Size.Y.Scale, d.Size.Y.Offset)
+                                end
+                            end)
+                        end
+                    end
+                end
+            end
+            task.wait(0.4)
+        end
+    end)
+
+    -- 6) Añadir listener de PromptShown (por si algún prompt lo restaura)
+    local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
+    if ok and pps then
+        local c = pps.PromptShown:Connect(function(prompt)
+            if State.fastLoadOn then
+                pcall(function() prompt.HoldDuration = 0 end)
             end
         end)
-        table.insert(connections, FastLoad.conn)
+        table.insert(FastLoad.conns, c)
     end
 end
 
 function FastLoad.stop()
     FastLoad.token += 1
-    if FastLoad.conn then
-        FastLoad.conn:Disconnect()
-        FastLoad.conn = nil
+    for _, c in ipairs(FastLoad.conns) do
+        pcall(function() c:Disconnect() end)
     end
-    if FastLoad.hookConn then
-        FastLoad.hookConn:Disconnect()
-        FastLoad.hookConn = nil
-    end
-    -- Restaurar todos los prompts a su valor original
-    for prompt, orig in pairs(FastLoad.originalPrompt) do
+    table.clear(FastLoad.conns)
+
+    -- Restaurar prompts
+    for prompt, orig in pairs(FastLoad.origPrompt) do
         if prompt and prompt.Parent then
-            pcall(function()
-                prompt.HoldDuration = orig.HoldDuration
-            end)
+            pcall(function() prompt.HoldDuration = orig end)
         end
     end
-    table.clear(FastLoad.originalPrompt)
+    table.clear(FastLoad.origPrompt)
+
+    -- Restaurar task.wait
+    if FastLoad.origTaskWait then
+        task.wait = FastLoad.origTaskWait
+        FastLoad.origTaskWait = nil
+    end
+
+    -- Restaurar TweenService
+    if FastLoad.origTweenCreate then
+        TweenService.Create = FastLoad.origTweenCreate
+        FastLoad.origTweenCreate = nil
+    end
 end
 
 ----------------------------------------------------------------------
@@ -741,7 +748,6 @@ panel.Parent = root
 applyCorner(panel, 12)
 applyStroke(panel, 1.5, RED_BOT, 0.35)
 
--- Sombra interna (glow)
 local panelGlow = Instance.new("Frame")
 panelGlow.Size = UDim2.new(1, -2, 1, -2)
 panelGlow.Position = UDim2.fromOffset(1, 1)
@@ -751,7 +757,6 @@ panelGlow.Parent = panel
 applyCorner(panelGlow, 11)
 applyStroke(panelGlow, 1, RED_DARK, 0.8)
 
--- Borde interior fino
 local panelInner = Instance.new("Frame")
 panelInner.Size = UDim2.new(1, -6, 1, -6)
 panelInner.Position = UDim2.fromOffset(3, 3)
@@ -761,7 +766,6 @@ panelInner.Parent = panel
 applyCorner(panelInner, 10)
 applyStroke(panelInner, 1, Color3.fromRGB(45, 20, 22), 0.4)
 
--- TopBar
 local topbar = Instance.new("Frame")
 topbar.Name = "TopBar"
 topbar.Size = UDim2.new(1, 0, 0, BAR_H)
@@ -778,17 +782,6 @@ topbarLine.BackgroundColor3 = RED_TOP
 topbarLine.BorderSizePixel = 0
 topbarLine.Parent = topbar
 applyGradient(topbarLine, RED_TOP, RED_BOT, 0)
-
--- Efecto línea luminosa central en topbar
-local topbarGlow = Instance.new("Frame")
-topbarGlow.Size = UDim2.new(0, 0, 0, 40)
-topbarGlow.Position = UDim2.new(0.5, 0, 0, 0)
-topbarGlow.BackgroundColor3 = RED_TOP
-topbarGlow.BackgroundTransparency = 0.85
-topbarGlow.BorderSizePixel = 0
-topbarGlow.Parent = topbar
-applyCorner(topbarGlow, 20)
-applyGradient(topbarGlow, RED_TOP, RED_DARK, 0)
 
 local logoBox = Instance.new("Frame")
 logoBox.Size = UDim2.fromOffset(32, 32)
@@ -832,7 +825,6 @@ subtitle.TextXAlignment = Enum.TextXAlignment.Left
 styleText(subtitle, 11, false, TEXT_SUB, FONT2)
 subtitle.Parent = topbar
 
--- Indicador de estado online (puntito verde parpadeante)
 local onlineDot = Instance.new("Frame")
 onlineDot.AnchorPoint = Vector2.new(1, 0.5)
 onlineDot.Position = UDim2.new(1, -76, 0.5, 0)
@@ -845,6 +837,7 @@ task.spawn(function()
     while gui.Parent do
         tween(onlineDot, 0.8, {BackgroundTransparency = 0.6})
         task.wait(0.8)
+        if not gui.Parent then break end
         tween(onlineDot, 0.8, {BackgroundTransparency = 0})
         task.wait(0.8)
     end
@@ -873,7 +866,6 @@ end
 local minBtn = makeWindowBtn("-", UDim2.new(1, -44, 0.5, 0))
 local closeBtn = makeWindowBtn("X", UDim2.new(1, -10, 0.5, 0))
 
--- Búsqueda
 local searchBar = Instance.new("Frame")
 searchBar.Name = "SearchBar"
 searchBar.Position = UDim2.fromOffset(118, PANEL_H + 6)
@@ -911,7 +903,6 @@ searchBox.Parent = searchBar
 applyCorner(searchBox, 6)
 applyStroke(searchBox, 1, BORDER, 0.5)
 
--- Contenido
 local scroll = Instance.new("ScrollingFrame")
 scroll.Name = "Content"
 scroll.BackgroundTransparency = 1
@@ -981,14 +972,6 @@ local function makeRow(height)
     row.BorderSizePixel = 0
     applyCorner(row, 9)
     applyStroke(row, 1, BORDER, 0.35)
-    -- Brillo interior
-    local shine = Instance.new("Frame")
-    shine.Size = UDim2.new(1, -2, 0, 1)
-    shine.Position = UDim2.fromOffset(1, 1)
-    shine.BackgroundColor3 = WHITE
-    shine.BackgroundTransparency = 0.9
-    shine.BorderSizePixel = 0
-    shine.Parent = row
     return row
 end
 
@@ -1225,7 +1208,6 @@ local function addTabButton(tab, text, x, y)
     local grad = applyGradient(btn, col.top, col.bot, 90)
     grad.Transparency = NumberSequence.new(0.15)
 
-    -- Barra lateral indicadora
     local bar = Instance.new("Frame")
     bar.AnchorPoint = Vector2.new(0, 0.5)
     bar.Position = UDim2.new(0, 0, 0.5, 0)
@@ -1411,7 +1393,7 @@ function ESP.stop()
 end
 
 ----------------------------------------------------------------------
--- ESP PETS
+-- ESP PETS (con caché para rendimiento)
 ----------------------------------------------------------------------
 
 local rarityNames = {
@@ -1561,7 +1543,15 @@ local function isPetModel(model, myChar)
     return true
 end
 
-local function petsDiscover()
+-- Cache global de mascotas descubiertas
+local petCache = {list = {}, time = 0}
+
+local function petsDiscover(force)
+    local now = os.clock()
+    if not force and now - petCache.time < 2.5 then
+        return petCache.list
+    end
+
     local myChar = getChar()
     local candidates = {}
     local function addFrom(instance)
@@ -1634,6 +1624,9 @@ local function petsDiscover()
             parent = parent.Parent
         end
     end
+
+    petCache.list = result
+    petCache.time = now
     return result
 end
 
@@ -2067,7 +2060,7 @@ end
 local function tpCollect()
     local myRoot = getRoot()
     local origin = myRoot and myRoot.Position
-    local models = petsDiscover()
+    local models = petsDiscover(true)
     local list = {}
     for model in pairs(models) do
         local part = tpIsShopPet(model) and espPetsGetPart(model)
@@ -3060,7 +3053,6 @@ addESPPetsRow()
 
 addTPPetsRow()
 
--- VIP: Tiempo de Carga
 addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer", function(on)
     State.fastLoadOn = on
     if on then FastLoad.start() else FastLoad.stop() end
@@ -3209,13 +3201,14 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA (LIMPIA, SIN MARCO GRIS EXTERIOR)
+-- PANTALLA DE CARGA LIMPIA (sin marco gris exterior)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
     root.Visible = false
 
-    local overlay = Instance.new("CanvasGroup")
+    -- Fondo sólido opaco: sin transparencia, sin UIStroke, sin ImageLabels
+    local overlay = Instance.new("Frame")
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
     overlay.BackgroundColor3 = BG_DEEP
@@ -3224,104 +3217,74 @@ local function playLoadingScreen()
     overlay.Active = true
     overlay.Parent = gui
 
-    -- Halos rojos integrados en el fondo
-    for i = 1, 3 do
-        local halo = Instance.new("ImageLabel")
-        halo.AnchorPoint = Vector2.new(0.5, 0.5)
-        halo.Position = UDim2.fromScale(0.5, 0.5)
-        halo.Size = UDim2.fromOffset(400 + i * 140, 400 + i * 140)
-        halo.BackgroundTransparency = 1
-        halo.Image = "rbxassetid://5028857084"
-        halo.ImageColor3 = RED_BOT
-        halo.ImageTransparency = 0.85 - i * 0.05
-        halo.ScaleType = Enum.ScaleType.Slice
-        halo.SliceCenter = Rect.new(24, 24, 276, 276)
-        halo.Parent = overlay
-    end
-
+    -- Tarjeta central SIN UIStroke exterior
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
     card.Size = UDim2.fromOffset(400, 230)
     card.BackgroundColor3 = BG_PANEL
-    card.BackgroundTransparency = 0.02
+    card.BackgroundTransparency = 0
     card.BorderSizePixel = 0
     card.Parent = overlay
     applyCorner(card, 16)
-    applyStroke(card, 1.5, RED_BOT, 0.55)
+
+    -- Borde interior fino rojo (dentro de la tarjeta, no fuera)
+    local cardInner = Instance.new("Frame")
+    cardInner.Size = UDim2.new(1, -4, 1, -4)
+    cardInner.Position = UDim2.fromOffset(2, 2)
+    cardInner.BackgroundTransparency = 1
+    cardInner.BorderSizePixel = 0
+    cardInner.Parent = card
+    applyCorner(cardInner, 15)
+    local innerStroke = Instance.new("UIStroke")
+    innerStroke.Thickness = 1
+    innerStroke.Color = RED_BOT
+    innerStroke.Transparency = 0.4
+    innerStroke.Parent = cardInner
 
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    -- Doble aro giratorio
-    local ring1 = Instance.new("Frame")
-    ring1.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring1.Position = UDim2.new(0.5, 0, 0, 72)
-    ring1.Size = UDim2.fromOffset(84, 84)
-    ring1.BackgroundTransparency = 1
-    ring1.Parent = card
-    local rs1 = Instance.new("UIStroke")
-    rs1.Thickness = 3
-    rs1.Color = RED_TOP
-    rs1.Transparency = 0.1
-    rs1.Parent = ring1
-    applyCorner(ring1, 42)
+    -- Aro exterior estático
+    local ring = Instance.new("Frame")
+    ring.AnchorPoint = Vector2.new(0.5, 0.5)
+    ring.Position = UDim2.new(0.5, 0, 0, 72)
+    ring.Size = UDim2.fromOffset(84, 84)
+    ring.BackgroundTransparency = 1
+    ring.Parent = card
+    local rs = Instance.new("UIStroke")
+    rs.Thickness = 3
+    rs.Color = RED_TOP
+    rs.Transparency = 0.15
+    rs.Parent = ring
+    applyCorner(ring, 42)
 
+    -- Aro interior
     local ring2 = Instance.new("Frame")
     ring2.AnchorPoint = Vector2.new(0.5, 0.5)
     ring2.Position = UDim2.new(0.5, 0, 0, 72)
-    ring2.Size = UDim2.fromOffset(66, 66)
+    ring2.Size = UDim2.fromOffset(64, 64)
     ring2.BackgroundTransparency = 1
     ring2.Parent = card
     local rs2 = Instance.new("UIStroke")
     rs2.Thickness = 2
     rs2.Color = RED_GLOW
-    rs2.Transparency = 0.35
+    rs2.Transparency = 0.4
     rs2.Parent = ring2
-    applyCorner(ring2, 33)
+    applyCorner(ring2, 32)
 
-    local pivot1 = Instance.new("Frame")
-    pivot1.AnchorPoint = Vector2.new(0.5, 0.5)
-    pivot1.Position = UDim2.new(0.5, 0, 0, 72)
-    pivot1.Size = UDim2.fromOffset(1, 1)
-    pivot1.BackgroundTransparency = 1
-    pivot1.Parent = card
-
-    local dot1 = Instance.new("Frame")
-    dot1.AnchorPoint = Vector2.new(0.5, 0.5)
-    dot1.Position = UDim2.fromOffset(0, -42)
-    dot1.Size = UDim2.fromOffset(10, 10)
-    dot1.BackgroundColor3 = TEXT_MAIN
-    dot1.BorderSizePixel = 0
-    dot1.Parent = pivot1
-    applyCorner(dot1, 5)
-
-    local pivot2 = Instance.new("Frame")
-    pivot2.AnchorPoint = Vector2.new(0.5, 0.5)
-    pivot2.Position = UDim2.new(0.5, 0, 0, 72)
-    pivot2.Size = UDim2.fromOffset(1, 1)
-    pivot2.BackgroundTransparency = 1
-    pivot2.Parent = card
-
-    local dot2 = Instance.new("Frame")
-    dot2.AnchorPoint = Vector2.new(0.5, 0.5)
-    dot2.Position = UDim2.fromOffset(0, -33)
-    dot2.Size = UDim2.fromOffset(6, 6)
-    dot2.BackgroundColor3 = RED_TOP
-    dot2.BorderSizePixel = 0
-    dot2.Parent = pivot2
-    applyCorner(dot2, 3)
-
+    -- Logo
     local logo = Instance.new("TextLabel")
     logo.BackgroundTransparency = 1
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
     logo.Position = UDim2.new(0.5, 0, 0, 72)
-    logo.Size = UDim2.fromOffset(54, 54)
+    logo.Size = UDim2.fromOffset(52, 52)
     logo.Text = "🏰"
     styleText(logo, 30, true, TEXT_MAIN, FONT)
     logo.Parent = card
 
+    -- Nombre
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
     nameLbl.Position = UDim2.fromOffset(0, 130)
@@ -3330,6 +3293,7 @@ local function playLoadingScreen()
     styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
     nameLbl.Parent = card
 
+    -- Estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
     status.Position = UDim2.fromOffset(0, 160)
@@ -3338,6 +3302,7 @@ local function playLoadingScreen()
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = card
 
+    -- Barra de carga
     local trackBar = Instance.new("Frame")
     trackBar.Position = UDim2.fromOffset(28, 192)
     trackBar.Size = UDim2.new(1, -56, 0, 14)
@@ -3345,7 +3310,6 @@ local function playLoadingScreen()
     trackBar.BorderSizePixel = 0
     trackBar.Parent = card
     applyCorner(trackBar, 7)
-    applyStroke(trackBar, 1, BORDER, 0.5)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new(0, 0, 1, 0)
@@ -3354,13 +3318,6 @@ local function playLoadingScreen()
     fill.Parent = trackBar
     applyCorner(fill, 7)
     applyGradient(fill, RED_TOP, RED_BOT, 0)
-
-    local shine = Instance.new("Frame")
-    shine.Size = UDim2.new(0, 50, 1, 0)
-    shine.BackgroundColor3 = WHITE
-    shine.BackgroundTransparency = 0.7
-    shine.BorderSizePixel = 0
-    shine.Parent = trackBar
 
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
@@ -3380,57 +3337,46 @@ local function playLoadingScreen()
     styleText(ver, 10, false, TEXT_SUB, FONT2)
     ver.Parent = card
 
-    local spinToken = true
-    task.spawn(function()
-        while spinToken and card.Parent do
-            pivot1.Rotation = (pivot1.Rotation + 8) % 360
-            pivot2.Rotation = (pivot2.Rotation - 12) % 360
-            task.wait(0.016)
-        end
-    end)
-
-    local shineToken = true
-    task.spawn(function()
-        while shineToken and card.Parent do
-            shine.Position = UDim2.new(-0.1, 0, 0, 0)
-            tween(shine, 0.9, {Position = UDim2.new(1, 0, 0, 0)})
-            task.wait(0.95)
-        end
-    end)
-
-    local STEPS = 24
+    local STEPS = 20
     for i = 1, STEPS do
-        if not gui.Parent then
-            spinToken = false
-            shineToken = false
-            return
-        end
+        if not gui.Parent then return end
         local a = i / STEPS
         tween(fill, 0.05, {Size = UDim2.new(a, 0, 1, 0)})
         pct.Text = math.floor(a * 100) .. "%"
         if a >= 1 then
             status.Text = T("¡Listo!")
-        elseif a >= 0.7 then
+        elseif a >= 0.6 then
             status.Text = T("Preparando funciones...")
-        elseif a >= 0.4 then
-            status.Text = T("Conectando...")
         else
             status.Text = T("Cargando recursos...")
         end
-        task.wait(0.055)
+        task.wait(0.05)
     end
 
-    spinToken = false
-    shineToken = false
     task.wait(0.12)
-
     if not gui.Parent then return end
 
-    local tw = TweenService:Create(overlay, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {GroupTransparency = 1})
-    tw:Play()
-    tw.Completed:Wait()
-    overlay:Destroy()
+    -- Fade out simple sin CanvasGroup
+    local fadeConn = RunService.RenderStepped:Connect(function(dt)
+        overlay.BackgroundTransparency = math.min(1, overlay.BackgroundTransparency + dt * 3)
+        card.BackgroundTransparency = overlay.BackgroundTransparency
+        for _, child in ipairs(card:GetDescendants()) do
+            if child:IsA("GuiObject") and not child:IsA("UIStroke") then
+                pcall(function()
+                    child.BackgroundTransparency = math.min(1, child.BackgroundTransparency + dt * 3)
+                    if child:IsA("TextLabel") or child:IsA("TextButton") then
+                        child.TextTransparency = math.min(1, child.TextTransparency + dt * 3)
+                    end
+                end)
+            end
+        end
+        if overlay.BackgroundTransparency >= 1 then
+            fadeConn:Disconnect()
+            overlay:Destroy()
+        end
+    end)
 
+    -- Zoom pop al mostrar el menú
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 300))
     uiScale.Scale = target * 0.85
