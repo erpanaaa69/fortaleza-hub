@@ -1,9 +1,9 @@
 --[[
-    FORTALEZA HUB | V3.5
+    FORTALEZA HUB | V3.6
     Para Delta Executor (Android) - Luau
-    - Loading limpio sin marco gris exterior
-    - Tiempo de Carga funcional (hooks seguros + Prompts)
-    - Rendimiento optimizado (conexiones perezosas + caches)
+    - Loading limpio con CanvasGroup y destrucción garantizada
+    - Tiempo de Carga funcional
+    - Rendimiento optimizado
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -13,7 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.5"
+local VERSION = "3.6"
 
 -- Evitar duplicados
 do
@@ -59,7 +59,7 @@ local State = {
 }
 
 ----------------------------------------------------------------------
--- FUNCIONES (conexiones perezosas: solo activas si el módulo está ON)
+-- FUNCIONES
 ----------------------------------------------------------------------
 
 -- SPEED
@@ -370,14 +370,15 @@ function AutoHit.stop()
 end
 
 ----------------------------------------------------------------------
--- TIEMPO DE CARGA (Fast Load) - REESCRITO
+-- TIEMPO DE CARGA (Fast Load)
 ----------------------------------------------------------------------
 
 local FastLoad = {
     conns = {},
     token = 0,
     origPrompt = setmetatable({}, {__mode = "k"}),
-    origFire = nil,
+    origTaskWait = nil,
+    origTweenCreate = nil,
 }
 
 local function hookPrompts()
@@ -394,11 +395,8 @@ end
 function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
-
-    -- 1) Poner HoldDuration = 0 a todos los prompts existentes
     pcall(hookPrompts)
 
-    -- 2) Escuchar nuevos prompts
     local addedConn
     addedConn = workspace.DescendantAdded:Connect(function(d)
         if FastLoad.token ~= myToken then
@@ -414,12 +412,10 @@ function FastLoad.start()
     end)
     table.insert(FastLoad.conns, addedConn)
 
-    -- 3) Hook TweenService:Create para acelerar animaciones de UI
-    local ts = TweenService
     if not FastLoad.origTweenCreate then
-        FastLoad.origTweenCreate = ts.Create
-        local origCreate = ts.Create
-        ts.Create = function(self, obj, ti, props)
+        FastLoad.origTweenCreate = TweenService.Create
+        local origCreate = TweenService.Create
+        TweenService.Create = function(self, obj, ti, props)
             if State.fastLoadOn and ti then
                 local newTi = TweenInfo.new(0.01, ti.EasingStyle, ti.EasingDirection, ti.RepeatCount, ti.Reverses, ti.DelayTime)
                 return origCreate(self, obj, newTi, props)
@@ -428,8 +424,6 @@ function FastLoad.start()
         end
     end
 
-    -- 4) Hook task.wait / wait para acelerar esperas muy cortas (solo si son de carga)
-    --    Se reduce un 80% si el tiempo es menor a 5s
     if not FastLoad.origTaskWait then
         FastLoad.origTaskWait = task.wait
         local origWait = task.wait
@@ -441,30 +435,6 @@ function FastLoad.start()
         end
     end
 
-    -- 5) Acelerar barras de carga (UI) sin romper Frames genéricos
-    task.spawn(function()
-        while FastLoad.token == myToken and State.fastLoadOn do
-            local pg = LocalPlayer:FindFirstChild("PlayerGui")
-            if pg then
-                for _, d in ipairs(pg:GetDescendants()) do
-                    if d:IsA("Frame") then
-                        local n = string.lower(d.Name)
-                        if n:find("loading") or n:find("progress") or n:find("carga")
-                            or n:find("loader") then
-                            pcall(function()
-                                if d.Size.X.Scale < 1 and d.Size.Y.Scale > 0 then
-                                    d.Size = UDim2.new(1, 0, d.Size.Y.Scale, d.Size.Y.Offset)
-                                end
-                            end)
-                        end
-                    end
-                end
-            end
-            task.wait(0.4)
-        end
-    end)
-
-    -- 6) Añadir listener de PromptShown (por si algún prompt lo restaura)
     local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
     if ok and pps then
         local c = pps.PromptShown:Connect(function(prompt)
@@ -483,7 +453,6 @@ function FastLoad.stop()
     end
     table.clear(FastLoad.conns)
 
-    -- Restaurar prompts
     for prompt, orig in pairs(FastLoad.origPrompt) do
         if prompt and prompt.Parent then
             pcall(function() prompt.HoldDuration = orig end)
@@ -491,13 +460,11 @@ function FastLoad.stop()
     end
     table.clear(FastLoad.origPrompt)
 
-    -- Restaurar task.wait
     if FastLoad.origTaskWait then
         task.wait = FastLoad.origTaskWait
         FastLoad.origTaskWait = nil
     end
 
-    -- Restaurar TweenService
     if FastLoad.origTweenCreate then
         TweenService.Create = FastLoad.origTweenCreate
         FastLoad.origTweenCreate = nil
@@ -1393,7 +1360,7 @@ function ESP.stop()
 end
 
 ----------------------------------------------------------------------
--- ESP PETS (con caché para rendimiento)
+-- ESP PETS (con caché)
 ----------------------------------------------------------------------
 
 local rarityNames = {
@@ -1543,7 +1510,6 @@ local function isPetModel(model, myChar)
     return true
 end
 
--- Cache global de mascotas descubiertas
 local petCache = {list = {}, time = 0}
 
 local function petsDiscover(force)
@@ -1984,7 +1950,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS UI (CON MÁS INFO)
+-- TP PETS UI
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -3201,23 +3167,22 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA LIMPIA (sin marco gris exterior)
+-- PANTALLA DE CARGA (CanvasGroup, se destruye entera antes de mostrar menú)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
     root.Visible = false
 
-    -- Fondo sólido opaco: sin transparencia, sin UIStroke, sin ImageLabels
-    local overlay = Instance.new("Frame")
+    local overlay = Instance.new("CanvasGroup")
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
     overlay.BackgroundColor3 = BG_DEEP
     overlay.BackgroundTransparency = 0
     overlay.BorderSizePixel = 0
     overlay.Active = true
+    overlay.ZIndex = 100
     overlay.Parent = gui
 
-    -- Tarjeta central SIN UIStroke exterior
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
@@ -3228,25 +3193,11 @@ local function playLoadingScreen()
     card.Parent = overlay
     applyCorner(card, 16)
 
-    -- Borde interior fino rojo (dentro de la tarjeta, no fuera)
-    local cardInner = Instance.new("Frame")
-    cardInner.Size = UDim2.new(1, -4, 1, -4)
-    cardInner.Position = UDim2.fromOffset(2, 2)
-    cardInner.BackgroundTransparency = 1
-    cardInner.BorderSizePixel = 0
-    cardInner.Parent = card
-    applyCorner(cardInner, 15)
-    local innerStroke = Instance.new("UIStroke")
-    innerStroke.Thickness = 1
-    innerStroke.Color = RED_BOT
-    innerStroke.Transparency = 0.4
-    innerStroke.Parent = cardInner
-
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    -- Aro exterior estático
+    -- Aro
     local ring = Instance.new("Frame")
     ring.AnchorPoint = Vector2.new(0.5, 0.5)
     ring.Position = UDim2.new(0.5, 0, 0, 72)
@@ -3260,7 +3211,6 @@ local function playLoadingScreen()
     rs.Parent = ring
     applyCorner(ring, 42)
 
-    -- Aro interior
     local ring2 = Instance.new("Frame")
     ring2.AnchorPoint = Vector2.new(0.5, 0.5)
     ring2.Position = UDim2.new(0.5, 0, 0, 72)
@@ -3274,7 +3224,6 @@ local function playLoadingScreen()
     rs2.Parent = ring2
     applyCorner(ring2, 32)
 
-    -- Logo
     local logo = Instance.new("TextLabel")
     logo.BackgroundTransparency = 1
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -3284,7 +3233,6 @@ local function playLoadingScreen()
     styleText(logo, 30, true, TEXT_MAIN, FONT)
     logo.Parent = card
 
-    -- Nombre
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
     nameLbl.Position = UDim2.fromOffset(0, 130)
@@ -3293,7 +3241,6 @@ local function playLoadingScreen()
     styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
     nameLbl.Parent = card
 
-    -- Estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
     status.Position = UDim2.fromOffset(0, 160)
@@ -3302,7 +3249,6 @@ local function playLoadingScreen()
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = card
 
-    -- Barra de carga
     local trackBar = Instance.new("Frame")
     trackBar.Position = UDim2.fromOffset(28, 192)
     trackBar.Size = UDim2.new(1, -56, 0, 14)
@@ -3339,7 +3285,10 @@ local function playLoadingScreen()
 
     local STEPS = 20
     for i = 1, STEPS do
-        if not gui.Parent then return end
+        if not gui.Parent then
+            overlay:Destroy()
+            return
+        end
         local a = i / STEPS
         tween(fill, 0.05, {Size = UDim2.new(a, 0, 1, 0)})
         pct.Text = math.floor(a * 100) .. "%"
@@ -3354,29 +3303,19 @@ local function playLoadingScreen()
     end
 
     task.wait(0.12)
-    if not gui.Parent then return end
+    if not gui.Parent then
+        overlay:Destroy()
+        return
+    end
 
-    -- Fade out simple sin CanvasGroup
-    local fadeConn = RunService.RenderStepped:Connect(function(dt)
-        overlay.BackgroundTransparency = math.min(1, overlay.BackgroundTransparency + dt * 3)
-        card.BackgroundTransparency = overlay.BackgroundTransparency
-        for _, child in ipairs(card:GetDescendants()) do
-            if child:IsA("GuiObject") and not child:IsA("UIStroke") then
-                pcall(function()
-                    child.BackgroundTransparency = math.min(1, child.BackgroundTransparency + dt * 3)
-                    if child:IsA("TextLabel") or child:IsA("TextButton") then
-                        child.TextTransparency = math.min(1, child.TextTransparency + dt * 3)
-                    end
-                end)
-            end
-        end
-        if overlay.BackgroundTransparency >= 1 then
-            fadeConn:Disconnect()
-            overlay:Destroy()
-        end
-    end)
+    -- Tween de GroupTransparency
+    local tw = TweenService:Create(overlay, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {GroupTransparency = 1})
+    tw:Play()
+    tw.Completed:Wait()
 
-    -- Zoom pop al mostrar el menú
+    -- Destruir overlay ANTES de mostrar el menú
+    overlay:Destroy()
+
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 300))
     uiScale.Scale = target * 0.85
@@ -3387,6 +3326,17 @@ task.spawn(function()
     local ok, err = pcall(playLoadingScreen)
     if not ok then
         warn("[FortalezaHub] Error en loading: " .. tostring(err))
+        local old = gui:FindFirstChild("Loading")
+        if old then old:Destroy() end
+        root.Visible = true
+    end
+end)
+
+-- Seguridad: si en 4 segundos no se cerró la pantalla de carga, forzar cierre
+task.delay(4, function()
+    local old = gui:FindFirstChild("Loading")
+    if old then
+        old:Destroy()
         root.Visible = true
     end
 end)
