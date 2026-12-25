@@ -1,5 +1,5 @@
 --[[
-    FORTALEZA HUB | V3.0
+    FORTALEZA HUB | V3.1
     Para Delta Executor (Android) - Luau
     Interfaz renovada: Glassmorphism oscuro + acentos rojos + animaciones fluidas.
     Uso previsto: SOLO entornos propios, privados o autorizados.
@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "V3.0"
+local VERSION = "3.1"
 
 -- Evitar duplicados
 do
@@ -431,16 +431,6 @@ local function addGradient(obj, top, bottom, rotation)
     return g
 end
 
-local function makeHoverEffect(btn, baseColor, hoverColor)
-    btn.BackgroundColor3 = baseColor
-    btn.MouseEnter:Connect(function()
-        tween(btn, 0.15, {BackgroundColor3 = hoverColor})
-    end)
-    btn.MouseLeave:Connect(function()
-        tween(btn, 0.15, {BackgroundColor3 = baseColor})
-    end)
-end
-
 ----------------------------------------------------------------------
 -- IDIOMA
 ----------------------------------------------------------------------
@@ -566,7 +556,6 @@ end
 updateScale()
 track(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale))
 
--- Panel principal glassmorphism
 local PANEL_W, PANEL_H, BAR_H = 352, 282, 46
 
 local panel = Instance.new("Frame")
@@ -581,21 +570,6 @@ panel.Parent = root
 applyCorner(panel, 10)
 applyStroke(panel, 1.5, BORDER_COL, 0.3)
 
-local panelShadow = Instance.new("ImageLabel")
-panelShadow.Name = "Shadow"
-panelShadow.AnchorPoint = Vector2.new(0.5, 0.5)
-panelShadow.Position = UDim2.fromScale(0.5, 0.5)
-panelShadow.Size = UDim2.new(1, 50, 1, 50)
-panelShadow.BackgroundTransparency = 1
-panelShadow.Image = "rbxassetid://5028857084"
-panelShadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
-panelShadow.ImageTransparency = 0.65
-panelShadow.ScaleType = Enum.ScaleType.Slice
-panelShadow.SliceCenter = Rect.new(24, 24, 276, 276)
-panelShadow.ZIndex = 0
-panelShadow.Parent = panel
-
--- TopBar
 local topbar = Instance.new("Frame")
 topbar.Name = "TopBar"
 topbar.Size = UDim2.new(1, 0, 0, BAR_H)
@@ -606,18 +580,8 @@ applyCorner(topbar, 10)
 
 local topbarGrad = Instance.new("UIGradient")
 topbarGrad.Rotation = 0
-topbarGrad.Color = ColorSequence.new(
-    Color3.fromRGB(60, 18, 22),
-    Color3.fromRGB(22, 24, 32)
-)
+topbarGrad.Color = ColorSequence.new(Color3.fromRGB(60, 18, 22), Color3.fromRGB(22, 24, 32))
 topbarGrad.Parent = topbar
-
-local topbarMask = Instance.new("Frame")
-topbarMask.Size = UDim2.new(1, 0, 0, 12)
-topbarMask.Position = UDim2.new(0, 0, 1, -12)
-topbarMask.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
-topbarMask.BorderSizePixel = 0
-topbarMask.Parent = topbar
 
 local topbarLine = Instance.new("Frame")
 topbarLine.Size = UDim2.new(1, 0, 0, 2)
@@ -627,7 +591,6 @@ topbarLine.BorderSizePixel = 0
 topbarLine.Parent = topbar
 addGradient(topbarLine, ACCENT, ACCENT_DARK, 0)
 
--- Icono logo
 local logoBox = Instance.new("Frame")
 logoBox.Size = UDim2.fromOffset(30, 30)
 logoBox.Position = UDim2.fromOffset(12, 8)
@@ -644,7 +607,6 @@ logoLbl.Text = "F"
 styleText(logoLbl, 20, true, TEXT_MAIN, FONT_MAIN)
 logoLbl.Parent = logoBox
 
--- Título
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(50, 4)
@@ -663,8 +625,7 @@ subtitle.TextXAlignment = Enum.TextXAlignment.Left
 styleText(subtitle, 11, false, TEXT_SUB, FONT_SEMI)
 subtitle.Parent = topbar
 
--- Botones de control
-local function makeWindowBtn(text, pos, callback)
+local function makeWindowBtn(text, pos)
     local btn = Instance.new("TextButton")
     btn.AutoButtonColor = false
     btn.BackgroundColor3 = Color3.fromRGB(40, 43, 55)
@@ -679,22 +640,14 @@ local function makeWindowBtn(text, pos, callback)
     btn.Parent = topbar
     applyCorner(btn, 7)
     applyStroke(btn, 1, BORDER_COL, 0.5)
-
-    btn.MouseEnter:Connect(function()
-        tween(btn, 0.12, {BackgroundColor3 = ACCENT, TextColor3 = TEXT_MAIN})
-    end)
-    btn.MouseLeave:Connect(function()
-        tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55), TextColor3 = TEXT_MAIN})
-    end)
-
-    btn.Activated:Connect(callback)
+    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = ACCENT}) end)
+    btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55)}) end)
     return btn
 end
 
-local minBtn = makeWindowBtn("−", UDim2.new(1, -44, 0.5, 0), function() end)
-local closeBtn = makeWindowBtn("✕", UDim2.new(1, -10, 0.5, 0), function() end)
+local minBtn = makeWindowBtn("−", UDim2.new(1, -44, 0.5, 0))
+local closeBtn = makeWindowBtn("✕", UDim2.new(1, -10, 0.5, 0))
 
--- Búsqueda
 local searchBar = Instance.new("Frame")
 searchBar.Name = "SearchBar"
 searchBar.Position = UDim2.fromOffset(108, PANEL_H + 8)
@@ -728,7 +681,6 @@ searchBox.ClearTextOnFocus = false
 searchBox.TextXAlignment = Enum.TextXAlignment.Left
 searchBox.Parent = searchBar
 
--- Contenido scroll
 local scroll = Instance.new("ScrollingFrame")
 scroll.Name = "Content"
 scroll.BackgroundTransparency = 1
@@ -751,7 +703,6 @@ local rows = {}
 local rowOrder = 0
 local currentTab = "PVP"
 local tabButtons = {}
-local tabIndicator = nil
 
 local noResults = Instance.new("TextLabel")
 noResults.BackgroundTransparency = 1
@@ -766,7 +717,6 @@ local function refresh()
     local q = string.lower(searchBox.Text):match("^%s*(.-)%s*$") or ""
     local searching = q ~= ""
     local matches = 0
-
     for _, r in ipairs(rows) do
         local visible
         if searching then
@@ -777,21 +727,10 @@ local function refresh()
         end
         r.frame.Visible = visible
     end
-
     noResults.Visible = searching and matches == 0
-
     for tab, t in pairs(tabButtons) do
-        local active = (tab == currentTab) and not searching
-        t.setActive(active)
+        t.setActive((tab == currentTab) and not searching)
     end
-
-    if tabIndicator and tabButtons[currentTab] then
-        local btn = tabButtons[currentTab].btn
-        tween(tabIndicator, 0.2, {
-            Position = UDim2.new(0, 0, 0, btn.AbsolutePosition.Y - root.AbsolutePosition.Y)
-        })
-    end
-
     scroll.CanvasPosition = Vector2.zero
 end
 
@@ -799,12 +738,7 @@ local function registerRow(frame, tab, key, noSearch)
     rowOrder += 1
     frame.LayoutOrder = rowOrder
     frame.Parent = scroll
-    table.insert(rows, {
-        frame = frame,
-        tab = tab,
-        key = string.lower(key or ""),
-        noSearch = noSearch or false
-    })
+    table.insert(rows, {frame = frame, tab = tab, key = string.lower(key or ""), noSearch = noSearch or false})
 end
 
 local function makeRow(height)
@@ -824,7 +758,6 @@ end
 
 local function addToggleRow(tab, name, alias, onChange)
     local row = makeRow(50)
-
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
@@ -834,7 +767,6 @@ local function addToggleRow(tab, name, alias, onChange)
     styleText(label, 14, false, TEXT_MAIN, FONT_SEMI)
     label.Parent = row
 
-    -- Switch moderno
     local switch = Instance.new("Frame")
     switch.AnchorPoint = Vector2.new(1, 0.5)
     switch.Position = UDim2.new(1, -10, 0.5, 0)
@@ -861,7 +793,6 @@ local function addToggleRow(tab, name, alias, onChange)
     hit.Parent = switch
 
     local on = false
-
     local function set(value, silent)
         on = value and true or false
         if on then
@@ -871,13 +802,11 @@ local function addToggleRow(tab, name, alias, onChange)
             tween(switch, 0.18, {BackgroundColor3 = GREEN_OFF})
             tween(knob, 0.18, {Position = UDim2.new(0, 12, 0.5, 0)})
         end
-
         if not silent then
             local ok, err = pcall(onChange, on)
             if not ok then warn("[FortalezaHub] " .. tostring(err)) end
         end
     end
-
     hit.Activated:Connect(function() set(not on) end)
     set(false, true)
     registerRow(row, tab, name .. " " .. (alias or ""))
@@ -895,7 +824,6 @@ end
 
 local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, decimals)
     local row = makeRow(74)
-
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 6)
@@ -1014,7 +942,6 @@ local function addPlaceholder(tab, heading)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -10, 0, 160)
     row.BackgroundTransparency = 1
-
     local h = Instance.new("TextLabel")
     h.BackgroundTransparency = 1
     h.Position = UDim2.fromOffset(0, 20)
@@ -1022,7 +949,6 @@ local function addPlaceholder(tab, heading)
     h.Text = heading
     styleText(h, 26, true, TEXT_MAIN, FONT_MAIN)
     h.Parent = row
-
     local s = Instance.new("TextLabel")
     s.BackgroundTransparency = 1
     s.Position = UDim2.fromOffset(0, 78)
@@ -1030,12 +956,11 @@ local function addPlaceholder(tab, heading)
     Lang.bind(function() s.Text = T("🚧 PRÓXIMAMENTE...") end)
     styleText(s, 18, true, TEXT_SUB, FONT_SEMI)
     s.Parent = row
-
     registerRow(row, tab, "", true)
 end
 
 ----------------------------------------------------------------------
--- SIDEBAR (Pestañas laterales)
+-- SIDEBAR
 ----------------------------------------------------------------------
 
 local sidebar = Instance.new("Frame")
@@ -1049,16 +974,6 @@ local tabList = Instance.new("UIListLayout")
 tabList.Padding = UDim.new(0, 6)
 tabList.SortOrder = Enum.SortOrder.LayoutOrder
 tabList.Parent = sidebar
-
-local indicator = Instance.new("Frame")
-indicator.Size = UDim2.new(0, 3, 0, 36)
-indicator.Position = UDim2.new(0, 0, 0, 0)
-indicator.BackgroundColor3 = ACCENT
-indicator.BorderSizePixel = 0
-indicator.ZIndex = 5
-indicator.Parent = sidebar
-applyCorner(indicator, 2)
-tabIndicator = indicator
 
 local function selectTab(tab)
     currentTab = tab
@@ -1097,8 +1012,7 @@ local function addTabButton(tab, text, icon, order)
     Lang.bind(function() lbl.Text = T(text) end)
     lbl.Parent = btn
 
-    local setActive
-    setActive = function(active)
+    local function setActive(active)
         if active then
             tween(btn, 0.18, {BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(45, 20, 22)})
             stroke.Color = ACCENT
@@ -1115,16 +1029,11 @@ local function addTabButton(tab, text, icon, order)
     end
 
     btn.MouseEnter:Connect(function()
-        if currentTab ~= tab then
-            tween(btn, 0.12, {BackgroundTransparency = 0.05})
-        end
+        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0.05}) end
     end)
     btn.MouseLeave:Connect(function()
-        if currentTab ~= tab then
-            tween(btn, 0.12, {BackgroundTransparency = 0.25})
-        end
+        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0.25}) end
     end)
-
     btn.Activated:Connect(function()
         searchBox.Text = ""
         selectTab(tab)
@@ -1156,7 +1065,6 @@ end
 
 local function espCreate(plr)
     if plr == LocalPlayer or ESP.entries[plr] or not ESP.folder then return end
-
     local hl = Instance.new("Highlight")
     hl.Name = "FH_ESP_Highlight"
     hl.FillColor = ACCENT
@@ -1226,22 +1134,18 @@ local function espUpdate()
     local cam = workspace.CurrentCamera
     local myRoot = getRoot()
     local origin = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
-
     for plr, e in pairs(ESP.entries) do
         local char = plr.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
         if origin and char and hum and hrp and hum.Health > 0 and espIsEnemy(plr) then
             if e.hl.Adornee ~= char then e.hl.Adornee = char end
             if e.bb.Adornee ~= hrp then e.bb.Adornee = hrp end
             e.hl.Enabled = true
             e.bb.Enabled = true
-
             local dist = (hrp.Position - origin).Magnitude
             local maxHp = math.max(hum.MaxHealth, 1)
             local frac = math.clamp(hum.Health / maxHp, 0, 1)
-
             e.name.Text = plr.DisplayName
             e.dist.Text = string.format("%d studs", math.floor(dist + 0.5))
             e.fill.Size = UDim2.new(frac, 0, 1, 0)
@@ -1344,7 +1248,6 @@ local function espPetsGetRarity(model)
     if not model then return nil end
     local cached = rarityCache[model]
     if cached then return cached end
-
     local function inspectInstance(obj)
         local ok, attributes = pcall(function() return obj:GetAttributes() end)
         if ok and type(attributes) == "table" then
@@ -1363,7 +1266,6 @@ local function espPetsGetRarity(model)
         end
         return nil
     end
-
     local result = inspectInstance(model)
     if not result then
         for _, item in ipairs(model:GetDescendants()) do
@@ -1459,19 +1361,16 @@ local function petsDiscover()
             end
         end
     end
-
     local result = {}
     for model in pairs(candidates) do
         if isPetModel(model, myChar) then result[model] = true end
     end
-
     local function signature(model)
         local sig = ""
         if model:FindFirstChildWhichIsA("Humanoid", true) then sig = sig .. "H" end
         if model:FindFirstChildWhichIsA("AnimationController", true) then sig = sig .. "A" end
         return sig
     end
-
     local sigs = {}
     local containers = {}
     for model in pairs(result) do
@@ -1483,7 +1382,6 @@ local function petsDiscover()
             containers[parent] = true
         end
     end
-
     for container in pairs(containers) do
         if not result[container] then
             for _, child in ipairs(container:GetChildren()) do
@@ -1499,7 +1397,6 @@ local function petsDiscover()
             end
         end
     end
-
     for model in pairs(result) do
         local parent = model.Parent
         while parent do
@@ -1592,7 +1489,6 @@ local function espPetsCreate(model, prompt)
     if not ESPPets.folder or ESPPets.entries[model] then return end
     local part = espPetsGetPart(model)
     if not part then return end
-
     local bb = Instance.new("BillboardGui")
     bb.Name = "FH_ESP_Pet"
     bb.Adornee = part
@@ -1694,7 +1590,7 @@ function ESPPets.stop()
 end
 
 ----------------------------------------------------------------------
--- SELECTOR ESP PETS (con panel animado)
+-- SELECTOR ESP PETS
 ----------------------------------------------------------------------
 
 local function addESPPetsRow()
@@ -1757,7 +1653,6 @@ local function addESPPetsRow()
     applyStroke(filterPanel, 1, BORDER_COL, 0.5)
 
     local filterButtons = {}
-
     local function renderFilter(info)
         local data = filterButtons[info.key]
         local enabled = ESPPets.filters[info.key]
@@ -1786,7 +1681,6 @@ local function addESPPetsRow()
         local grad = addGradient(button, GREEN_ON, Color3.fromRGB(25, 90, 35), 90)
         button.Parent = filterPanel
         filterButtons[info.key] = {button = button, grad = grad}
-
         button.Activated:Connect(function()
             ESPPets.filters[info.key] = not ESPPets.filters[info.key]
             renderFilter(info)
@@ -2277,7 +2171,6 @@ end
 local function addDiscordRow()
     local LINK = "https://discord.gg/jrxCDgveh"
     local row = makeRow(180)
-
     local message = Instance.new("TextLabel")
     message.BackgroundTransparency = 1
     message.Position = UDim2.fromOffset(12, 10)
@@ -2338,7 +2231,7 @@ local function addDiscordRow()
 end
 
 ----------------------------------------------------------------------
--- CONFIGURACIÓN: IDIOMA
+-- IDIOMA ROW
 ----------------------------------------------------------------------
 
 local function addLanguageRow()
@@ -2411,7 +2304,7 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
--- SPEED HACK CON TIMER (animado)
+-- SPEED HACK CON TIMER
 ----------------------------------------------------------------------
 
 local function addSpeedHackRowWithTimer()
@@ -2449,7 +2342,6 @@ local function addSpeedHackRowWithTimer()
     bKnob.Parent = btn
     applyCorner(bKnob, 9)
 
-    -- Contenedor animado para sub-opciones
     local subContainer = Instance.new("Frame")
     subContainer.Position = UDim2.fromOffset(8, 48)
     subContainer.Size = UDim2.new(1, -16, 0, 0)
@@ -2463,7 +2355,7 @@ local function addSpeedHackRowWithTimer()
     subLayout.SortOrder = Enum.SortOrder.LayoutOrder
     subLayout.Parent = subContainer
 
-    -- Sub-fila 1: Tiempo de Velocidad toggle
+    -- Sub-fila 1: Timer toggle
     local timerRow = Instance.new("Frame")
     timerRow.Size = UDim2.new(1, 0, 0, 40)
     timerRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
@@ -2504,7 +2396,7 @@ local function addSpeedHackRowWithTimer()
     timerKnob.Parent = timerBtn
     applyCorner(timerKnob, 8)
 
-    -- Sub-fila 2: Tiempo de Velocidad slider
+    -- Sub-fila 2: Tiempo slider
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, 0, 0, 58)
     sliderRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
@@ -2610,7 +2502,7 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
-    -- Sub-fila 3: Auto Speed slider (duración del parón)
+    -- Sub-fila 3: Auto Speed slider
     local autoSliderRow = Instance.new("Frame")
     autoSliderRow.Size = UDim2.new(1, 0, 0, 58)
     autoSliderRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
@@ -2787,73 +2679,53 @@ end
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
--- PVP
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
     State.goodOn = on
     if on then Good.start() else Good.stop() end
 end)
-
 addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
     State.autoHitOn = on
     if on then AutoHit.start() else AutoHit.stop() end
 end)
-
 addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 60, AutoHit.range, function(v)
     AutoHit.range = v
 end)
 
--- UTILIDAD
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     State.noclipOn = on
     if on then Noclip.start() else Noclip.stop() end
 end)
-
 addSpeedHackRowWithTimer()
-
 addSliderRow("UTILIDAD", "Velocidad", "speed velocidad", 16, 200, State.speedValue, function(v)
     State.speedValue = v
 end)
-
 addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
     State.jumpOn = on
     if on then Jump.start() else Jump.stop() end
 end)
-
 addSliderRow("UTILIDAD", "Fuerza de Salto", "jump saltar altura power", 50, 300, State.jumpValue, function(v)
     State.jumpValue = v
 end)
-
 addToggleRow("UTILIDAD", "I.S", "salto infinito infinite jump saltar cielo aire", function(on)
     State.infJumpOn = on
     if on then InfJump.start() else InfJump.stop() end
 end)
-
 addToggleRow("UTILIDAD", "Vuelo", "fly volar", function(on)
     State.flyOn = on
     if on then Fly.start() else Fly.stop() end
 end)
-
 addSliderRow("UTILIDAD", "Velocidad de Vuelo", "fly volar speed", 10, 150, State.flySpeed, function(v)
     State.flySpeed = v
 end)
-
 addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on)
     State.espOn = on
     if on then ESP.start() else ESP.stop() end
 end)
-
 addESPPetsRow()
 
--- ADMIN
 addTPPetsRow()
-
--- VIP
 addPlaceholder("VIP", "VIP 👑")
-
--- CONFIG
 addLanguageRow()
-
--- DISCORD
 addDiscordRow()
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
@@ -2883,10 +2755,6 @@ local function setMinimized(value)
     minimized = value
     for _, item in ipairs(bodyItems) do item.Visible = not minimized end
     iconBtn.Visible = minimized
-    if minimized then
-        iconBtn.Size = UDim2.fromOffset(52, 46)
-        tween(iconBtn, 0.2, {Size = UDim2.fromOffset(46, 42)})
-    end
 end
 
 minBtn.Activated:Connect(function() setMinimized(true) end)
@@ -2949,7 +2817,6 @@ local function cleanup()
     table.clear(Lang.listeners)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     table.clear(connections)
-
     if gui then gui:Destroy() end
 
     pcall(function()
@@ -2961,7 +2828,6 @@ end
 closeBtn.Activated:Connect(cleanup)
 pcall(function() getgenv().FortalezaHubCleanup = cleanup end)
 
--- Mover ventana
 do
     local dragging = false
     local dragStart, startPos
@@ -3029,13 +2895,6 @@ local function playLoadingScreen()
     applyCorner(head, 14)
     addGradient(head, ACCENT_GLOW, ACCENT_DARK, 90)
 
-    local headMask = Instance.new("Frame")
-    headMask.Size = UDim2.new(1, 0, 0, 14)
-    headMask.Position = UDim2.new(0, 0, 1, -14)
-    headMask.BackgroundColor3 = ACCENT_DARK
-    headMask.BorderSizePixel = 0
-    headMask.Parent = head
-
     local headText = Instance.new("TextLabel")
     headText.BackgroundTransparency = 1
     headText.Size = UDim2.new(1, 0, 1, 0)
@@ -3084,11 +2943,11 @@ local function playLoadingScreen()
     styleText(ver, 11, false, TEXT_SUB, FONT_SEMI)
     ver.Parent = card
 
-    local STEPS = 24
+    local STEPS = 20
     for i = 1, STEPS do
         if not gui.Parent then return end
         local a = i / STEPS
-        tween(fill, 0.06, {Size = UDim2.new(a, 0, 1, 0)})
+        tween(fill, 0.05, {Size = UDim2.new(a, 0, 1, 0)})
         pct.Text = math.floor(a * 100) .. "%"
         if a >= 1 then
             status.Text = T("¡Listo!")
@@ -3098,22 +2957,26 @@ local function playLoadingScreen()
         task.wait(0.05)
     end
 
-    task.wait(0.15)
+    task.wait(0.1)
     if not gui.Parent then return end
 
-    local tw = TweenService:Create(overlay, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {GroupTransparency = 1})
+    local tw = TweenService:Create(overlay, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {GroupTransparency = 1})
     tw:Play()
     tw.Completed:Wait()
     overlay:Destroy()
 
-    -- Efecto pop al mostrar el menú
     root.Visible = true
     root.Size = UDim2.fromOffset(600, 320)
-    local startScale = uiScale.Scale * 0.85
-    uiScale.Scale = startScale
-    tween(uiScale, 0.28, {Scale = math.max(0.45, math.min(1, (gui.AbsoluteSize.X * 0.94) / 600, (gui.AbsoluteSize.Y * 0.9) / 320))}, Enum.EasingStyle.Back)
+    uiScale.Scale = 0.85
+    tween(uiScale, 0.25, {Scale = math.max(0.45, math.min(1, (gui.AbsoluteSize.X * 0.94) / 600, (gui.AbsoluteSize.Y * 0.9) / 320))}, Enum.EasingStyle.Back)
 end
 
-task.spawn(playLoadingScreen)
+task.spawn(function()
+    local ok, err = pcall(playLoadingScreen)
+    if not ok then
+        warn("[FortalezaHub] Error en loading: " .. tostring(err))
+        root.Visible = true
+    end
+end)
 
-print("[FortalezaHub] " .. VERSION .. " cargado")
+print("[FortalezaHub] v" .. VERSION .. " cargado")
