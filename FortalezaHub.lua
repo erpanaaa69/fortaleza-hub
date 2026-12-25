@@ -1,7 +1,8 @@
 --[[
-    FORTALEZA HUB | V3.2
+    FORTALEZA HUB | V3.3
     Para Delta Executor (Android) - Luau
-    Interfaz mejorada + pantalla de carga animada.
+    Interfaz Negro + Rojo mejorada, sub-opciones corregidas, TP Pets con más info
+    y pantalla de carga de alto nivel.
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -11,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.2"
+local VERSION = "3.3"
 
 -- Evitar duplicados
 do
@@ -372,19 +373,32 @@ end
 
 local BLACK = Color3.fromRGB(0, 0, 0)
 local WHITE = Color3.fromRGB(255, 255, 255)
-local BG_PANEL = Color3.fromRGB(18, 20, 26)
-local BG_ROW = Color3.fromRGB(28, 31, 40)
-local BG_INPUT = Color3.fromRGB(34, 37, 48)
-local ACCENT_TOP = Color3.fromRGB(255, 90, 90)
-local ACCENT_BOT = Color3.fromRGB(150, 15, 15)
+local BG_DEEP = Color3.fromRGB(10, 10, 14)
+local BG_PANEL = Color3.fromRGB(18, 18, 24)
+local BG_ROW = Color3.fromRGB(26, 26, 34)
+local BG_SUB = Color3.fromRGB(22, 22, 30)
+local BG_INPUT = Color3.fromRGB(32, 32, 42)
+local RED_TOP = Color3.fromRGB(255, 80, 80)
+local RED_BOT = Color3.fromRGB(140, 10, 10)
+local RED_GLOW = Color3.fromRGB(255, 120, 120)
 local GREEN_TOP = Color3.fromRGB(110, 235, 90)
 local GREEN_BOT = Color3.fromRGB(25, 130, 25)
 local OFF_COL = Color3.fromRGB(55, 58, 72)
 local TEXT_MAIN = Color3.fromRGB(245, 245, 250)
 local TEXT_SUB = Color3.fromRGB(155, 160, 175)
-local BORDER = Color3.fromRGB(55, 58, 72)
+local BORDER = Color3.fromRGB(60, 62, 78)
 local FONT = Enum.Font.GothamBold
 local FONT2 = Enum.Font.GothamSemibold
+
+-- Colores por pestaña
+local TAB_COLORS = {
+    PVP = {top = Color3.fromRGB(255, 80, 80), bot = Color3.fromRGB(140, 10, 10)},
+    UTILIDAD = {top = Color3.fromRGB(255, 140, 60), bot = Color3.fromRGB(150, 60, 0)},
+    DISCORD = {top = Color3.fromRGB(150, 110, 255), bot = Color3.fromRGB(70, 30, 160)},
+    ADMIN = {top = Color3.fromRGB(255, 60, 60), bot = Color3.fromRGB(120, 0, 0)},
+    VIP = {top = Color3.fromRGB(255, 220, 90), bot = Color3.fromRGB(170, 110, 0)},
+    CONFIG = {top = Color3.fromRGB(90, 160, 255), bot = Color3.fromRGB(20, 70, 160)},
+}
 
 local function tween(obj, time, props, style)
     local ti = TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -404,7 +418,7 @@ end
 local function applyStroke(obj, thickness, color, transparency)
     local s = Instance.new("UIStroke")
     s.Thickness = thickness or 1
-    s.Color = color or BLACK
+    s.Color = color or BORDER
     s.Transparency = transparency or 0
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = obj
@@ -446,11 +460,11 @@ local function makeRedButton(parent, text, size, position, textSize)
     styleText(btn, textSize, true)
     applyCorner(btn, 7)
     applyStroke(btn, 1.5, BORDER, 0.4)
-    local grad = applyGradient(btn, ACCENT_TOP, ACCENT_BOT)
+    applyGradient(btn, RED_TOP, RED_BOT)
     btn.Parent = parent
     btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 110, 110)}) end)
     btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = WHITE}) end)
-    return btn, grad
+    return btn
 end
 
 ----------------------------------------------------------------------
@@ -506,6 +520,8 @@ local Lang = {
         ["Auto Speed"] = "Auto Speed",
         ["Solo comprables"] = "Shop only",
         ["Cargando recursos..."] = "Loading resources...",
+        ["Iniciando núcleo..."] = "Starting core...",
+        ["Conectando..."] = "Connecting...",
     },
 }
 
@@ -586,12 +602,22 @@ panel.Name = "Panel"
 panel.Position = UDim2.fromOffset(118, 0)
 panel.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
 panel.BackgroundColor3 = BG_PANEL
-panel.BackgroundTransparency = 0.08
+panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
 panel.ClipsDescendants = true
 panel.Parent = root
 applyCorner(panel, 10)
-applyStroke(panel, 1.5, BORDER, 0.35)
+applyStroke(panel, 1.5, RED_BOT, 0.5)
+
+-- Borde interior rojo
+local panelInner = Instance.new("Frame")
+panelInner.Size = UDim2.new(1, -4, 1, -4)
+panelInner.Position = UDim2.fromOffset(2, 2)
+panelInner.BackgroundTransparency = 1
+panelInner.BorderSizePixel = 0
+panelInner.Parent = panel
+applyCorner(panelInner, 9)
+applyStroke(panelInner, 1, RED_TOP, 0.85)
 
 local topbar = Instance.new("Frame")
 topbar.Name = "TopBar"
@@ -600,29 +626,45 @@ topbar.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
 topbar.BorderSizePixel = 0
 topbar.Parent = panel
 applyCorner(topbar, 10)
-applyGradient(topbar, Color3.fromRGB(60, 18, 22), Color3.fromRGB(22, 24, 32), 0)
+applyGradient(topbar, Color3.fromRGB(70, 18, 22), Color3.fromRGB(22, 24, 32), 0)
 
 local topbarLine = Instance.new("Frame")
 topbarLine.Size = UDim2.new(1, 0, 0, 2)
 topbarLine.Position = UDim2.new(0, 0, 1, -2)
-topbarLine.BackgroundColor3 = ACCENT_TOP
+topbarLine.BackgroundColor3 = RED_TOP
 topbarLine.BorderSizePixel = 0
 topbarLine.Parent = topbar
-applyGradient(topbarLine, ACCENT_TOP, ACCENT_BOT, 0)
+applyGradient(topbarLine, RED_TOP, RED_BOT, 0)
+
+local logoBox = Instance.new("Frame")
+logoBox.Size = UDim2.fromOffset(28, 28)
+logoBox.Position = UDim2.fromOffset(10, 7)
+logoBox.BackgroundColor3 = WHITE
+logoBox.BorderSizePixel = 0
+logoBox.Parent = topbar
+applyCorner(logoBox, 7)
+applyGradient(logoBox, RED_GLOW, RED_BOT, 90)
+
+local logoLbl = Instance.new("TextLabel")
+logoLbl.BackgroundTransparency = 1
+logoLbl.Size = UDim2.fromScale(1, 1)
+logoLbl.Text = "F"
+styleText(logoLbl, 18, true, TEXT_MAIN, FONT)
+logoLbl.Parent = logoBox
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(12, 2)
-title.Size = UDim2.new(1, -90, 0, 22)
+title.Position = UDim2.fromOffset(44, 2)
+title.Size = UDim2.new(1, -120, 0, 22)
 title.Text = "FORTALEZA HUB"
 title.TextXAlignment = Enum.TextXAlignment.Left
-styleText(title, 18, false, TEXT_MAIN, FONT)
+styleText(title, 17, false, TEXT_MAIN, FONT)
 title.Parent = topbar
 
 local subtitle = Instance.new("TextLabel")
 subtitle.BackgroundTransparency = 1
-subtitle.Position = UDim2.fromOffset(12, 22)
-subtitle.Size = UDim2.new(1, -90, 0, 14)
+subtitle.Position = UDim2.fromOffset(44, 21)
+subtitle.Size = UDim2.new(1, -120, 0, 14)
 subtitle.Text = "v" .. VERSION .. " · Premium"
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
 styleText(subtitle, 11, false, TEXT_SUB, FONT2)
@@ -643,7 +685,7 @@ local function makeWindowBtn(text, pos)
     btn.Parent = topbar
     applyCorner(btn, 6)
     applyStroke(btn, 1, BORDER, 0.4)
-    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = ACCENT_TOP}) end)
+    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = RED_TOP}) end)
     btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55)}) end)
     return btn
 end
@@ -657,27 +699,26 @@ searchBar.Name = "SearchBar"
 searchBar.Position = UDim2.fromOffset(118, PANEL_H + 4)
 searchBar.Size = UDim2.fromOffset(PANEL_W, 34)
 searchBar.BackgroundColor3 = BG_PANEL
-searchBar.BackgroundTransparency = 0.08
+searchBar.BackgroundTransparency = 0.05
 searchBar.BorderSizePixel = 0
 searchBar.Parent = root
 applyCorner(searchBar, 8)
-applyStroke(searchBar, 1.5, BORDER, 0.35)
+applyStroke(searchBar, 1.5, RED_BOT, 0.6)
 
-local searchLabel = Instance.new("TextLabel")
-searchLabel.BackgroundTransparency = 1
-searchLabel.Position = UDim2.fromOffset(10, 0)
-searchLabel.Size = UDim2.new(0, 58, 1, 0)
-searchLabel.TextXAlignment = Enum.TextXAlignment.Left
-Lang.bind(function() searchLabel.Text = T("Buscar") end)
-styleText(searchLabel, 14, false, TEXT_SUB, FONT2)
-searchLabel.Parent = searchBar
+local searchIcon = Instance.new("TextLabel")
+searchIcon.BackgroundTransparency = 1
+searchIcon.Position = UDim2.fromOffset(8, 0)
+searchIcon.Size = UDim2.fromOffset(20, 34)
+searchIcon.Text = "🔍"
+styleText(searchIcon, 12, false, RED_TOP, FONT)
+searchIcon.Parent = searchBar
 
 local searchBox = Instance.new("TextBox")
 searchBox.BackgroundColor3 = BG_INPUT
 searchBox.BackgroundTransparency = 0
 searchBox.BorderSizePixel = 0
-searchBox.Position = UDim2.new(0, 66, 0, 4)
-searchBox.Size = UDim2.new(1, -72, 1, -8)
+searchBox.Position = UDim2.new(0, 30, 0, 4)
+searchBox.Size = UDim2.new(1, -36, 1, -8)
 searchBox.Font = FONT2
 searchBox.TextSize = 13
 searchBox.TextColor3 = TEXT_MAIN
@@ -700,7 +741,7 @@ scroll.Size = UDim2.new(1, -12, 1, -(BAR_H + 12))
 scroll.CanvasSize = UDim2.new()
 scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 scroll.ScrollBarThickness = 5
-scroll.ScrollBarImageColor3 = ACCENT_TOP
+scroll.ScrollBarImageColor3 = RED_TOP
 scroll.ScrollingDirection = Enum.ScrollingDirection.Y
 scroll.Parent = panel
 
@@ -756,10 +797,10 @@ local function makeRow(height)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -10, 0, height)
     row.BackgroundColor3 = BG_ROW
-    row.BackgroundTransparency = 0.15
+    row.BackgroundTransparency = 0.1
     row.BorderSizePixel = 0
     applyCorner(row, 8)
-    applyStroke(row, 1, BORDER, 0.45)
+    applyStroke(row, 1, BORDER, 0.4)
     return row
 end
 
@@ -850,7 +891,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, dec
     valueLabel.Position = UDim2.new(1, -12, 0, 4)
     valueLabel.Size = UDim2.new(0.3, 0, 0, 24)
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-    styleText(valueLabel, 14, false, ACCENT_TOP, FONT)
+    styleText(valueLabel, 14, false, RED_TOP, FONT)
     valueLabel.Parent = row
 
     local hit = Instance.new("TextButton")
@@ -878,7 +919,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, dec
     fill.BorderSizePixel = 0
     fill.ZIndex = 2
     applyCorner(fill, 5)
-    applyGradient(fill, ACCENT_TOP, ACCENT_BOT, 0)
+    applyGradient(fill, RED_TOP, RED_BOT, 0)
     fill.Parent = trackBar
 
     local knob = Instance.new("Frame")
@@ -887,7 +928,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, dec
     knob.BackgroundColor3 = TEXT_MAIN
     knob.BorderSizePixel = 0
     applyCorner(knob, 8)
-    applyStroke(knob, 2, ACCENT_TOP, 0)
+    applyStroke(knob, 2, RED_TOP, 0)
     knob.ZIndex = 3
     knob.Parent = hit
 
@@ -971,7 +1012,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES (IZQUIERDA Y DERECHA, COMO V2.4)
+-- PESTAÑAS LATERALES CON COLOR
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -979,52 +1020,53 @@ local function selectTab(tab)
     refresh()
 end
 
-local function addTabButton(tab, text, x, y, order)
+local function addTabButton(tab, text, x, y)
+    local col = TAB_COLORS[tab] or TAB_COLORS.PVP
+
     local btn = Instance.new("TextButton")
     btn.Name = "Tab_" .. tab
     btn.AutoButtonColor = false
-    btn.BackgroundColor3 = BG_ROW
-    btn.BackgroundTransparency = 0.15
+    btn.BackgroundColor3 = WHITE
     btn.BorderSizePixel = 0
     btn.Position = UDim2.fromOffset(x, y)
     btn.Size = UDim2.fromOffset(108, 46)
     btn.Text = ""
     btn.Parent = root
     applyCorner(btn, 8)
-    local stroke = applyStroke(btn, 1.5, BORDER, 0.45)
-    local grad = applyGradient(btn, ACCENT_TOP, ACCENT_BOT, 90)
-    grad.Transparency = NumberSequence.new(1) -- empieza transparente
+    local stroke = applyStroke(btn, 1.5, col.bot, 0.4)
+    local grad = applyGradient(btn, col.top, col.bot, 90)
+    grad.Transparency = NumberSequence.new(0.15)
 
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
     lbl.Size = UDim2.fromScale(1, 1)
     lbl.Text = text
     lbl.TextWrapped = true
-    styleText(lbl, 20, true, TEXT_SUB, FONT2)
+    styleText(lbl, 19, true, TEXT_MAIN, FONT)
     lbl.Parent = btn
     Lang.bind(function() lbl.Text = T(text) end)
 
     local function setActive(active)
         if active then
-            tween(btn, 0.18, {BackgroundTransparency = 0})
+            tween(btn, 0.18, {BackgroundTransparency = 0, Size = UDim2.fromOffset(112, 48)})
             grad.Transparency = NumberSequence.new(0)
-            stroke.Color = ACCENT_TOP
+            stroke.Color = col.top
             stroke.Transparency = 0
             tween(lbl, 0.18, {TextColor3 = TEXT_MAIN})
         else
-            tween(btn, 0.18, {BackgroundTransparency = 0.15})
-            grad.Transparency = NumberSequence.new(1)
-            stroke.Color = BORDER
-            stroke.Transparency = 0.45
-            tween(lbl, 0.18, {TextColor3 = TEXT_SUB})
+            tween(btn, 0.18, {BackgroundTransparency = 0, Size = UDim2.fromOffset(108, 46)})
+            grad.Transparency = NumberSequence.new(0.15)
+            stroke.Color = col.bot
+            stroke.Transparency = 0.4
+            tween(lbl, 0.18, {TextColor3 = TEXT_MAIN})
         end
     end
 
     btn.MouseEnter:Connect(function()
-        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0.02}) end
+        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0}) end
     end)
     btn.MouseLeave:Connect(function()
-        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0.15}) end
+        if currentTab ~= tab then tween(btn, 0.12, {BackgroundTransparency = 0.3}) end
     end)
 
     btn.Activated:Connect(function()
@@ -1036,14 +1078,12 @@ local function addTabButton(tab, text, x, y, order)
     return btn
 end
 
--- Izquierda (igual que antes)
-addTabButton("PVP", "⚔️ PVP", 0, 44, 1)
-addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 100, 2)
--- Derecha (igual que antes)
-addTabButton("DISCORD", "💬 DISCORD", 452, -12, 3)
-addTabButton("ADMIN", "🔥 ADMIN", 452, 44, 4)
-addTabButton("VIP", "👑 VIP", 452, 100, 5)
-addTabButton("CONFIG", "⚙️ CONFIG", 452, 156, 6)
+addTabButton("PVP", "⚔️ PVP", 0, 44)
+addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 100)
+addTabButton("DISCORD", "💬 DISCORD", 452, -12)
+addTabButton("ADMIN", "🔥 ADMIN", 452, 44)
+addTabButton("VIP", "👑 VIP", 452, 100)
+addTabButton("CONFIG", "⚙️ CONFIG", 452, 156)
 
 ----------------------------------------------------------------------
 -- ESP JUGADORES
@@ -1060,7 +1100,7 @@ local function espCreate(plr)
     if plr == LocalPlayer or ESP.entries[plr] or not ESP.folder then return end
     local hl = Instance.new("Highlight")
     hl.Name = "FH_ESP_Highlight"
-    hl.FillColor = Color3.fromRGB(255, 40, 40)
+    hl.FillColor = RED_TOP
     hl.FillTransparency = 0.65
     hl.OutlineColor = WHITE
     hl.OutlineTransparency = 0
@@ -1579,13 +1619,19 @@ function ESPPets.stop()
 end
 
 ----------------------------------------------------------------------
--- SELECTOR ESP PETS
+-- SELECTOR ESP PETS (CORREGIDO: nombre principal visible + sub-rows limpias)
 ----------------------------------------------------------------------
 
 local function addESPPetsRow()
     local row = makeRow(46)
-    local baseHeight = 46
-    local expandedHeight = 186
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.Size = UDim2.new(1, -10, 0, 46)
+
+    local header = Instance.new("Frame")
+    header.BackgroundTransparency = 1
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.LayoutOrder = 1
+    header.Parent = row
 
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
@@ -1594,7 +1640,7 @@ local function addESPPetsRow()
     label.Text = "ESP Pets"
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
-    label.Parent = row
+    label.Parent = header
 
     local expandBtn = Instance.new("TextButton")
     expandBtn.AutoButtonColor = false
@@ -1605,7 +1651,7 @@ local function addESPPetsRow()
     expandBtn.Size = UDim2.fromOffset(30, 26)
     expandBtn.Text = "▼"
     styleText(expandBtn, 12, false, TEXT_MAIN)
-    expandBtn.Parent = row
+    expandBtn.Parent = header
     applyCorner(expandBtn, 6)
     applyStroke(expandBtn, 1, BORDER, 0.5)
 
@@ -1617,7 +1663,7 @@ local function addESPPetsRow()
     toggle.Position = UDim2.new(1, -10, 0, 23)
     toggle.Size = UDim2.fromOffset(46, 24)
     toggle.Text = ""
-    toggle.Parent = row
+    toggle.Parent = header
     applyCorner(toggle, 12)
     applyStroke(toggle, 1, BORDER, 0.5)
 
@@ -1633,10 +1679,11 @@ local function addESPPetsRow()
     local filterPanel = Instance.new("Frame")
     filterPanel.Position = UDim2.fromOffset(8, 48)
     filterPanel.Size = UDim2.new(1, -16, 0, 0)
-    filterPanel.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    filterPanel.BackgroundColor3 = BG_SUB
     filterPanel.BorderSizePixel = 0
     filterPanel.ClipsDescendants = true
     filterPanel.Visible = false
+    filterPanel.LayoutOrder = 2
     filterPanel.Parent = row
     applyCorner(filterPanel, 8)
     applyStroke(filterPanel, 1, BORDER, 0.5)
@@ -1712,19 +1759,19 @@ local function addESPPetsRow()
     local expanded = false
     expandBtn.Activated:Connect(function()
         expanded = not expanded
-        filterPanel.Visible = expanded
-        expandBtn.Text = expanded and "▲" or "▼"
         if expanded then
+            filterPanel.Visible = true
             filterPanel.Size = UDim2.new(1, -16, 0, 0)
-            tween(row, 0.22, {Size = UDim2.new(1, -10, 0, expandedHeight)})
             tween(filterPanel, 0.22, {Size = UDim2.new(1, -16, 0, 134)})
+            tween(row, 0.22, {Size = UDim2.new(1, -10, 0, 46 + 8 + 134 + 6)})
         else
-            local tw = tween(row, 0.2, {Size = UDim2.new(1, -10, 0, baseHeight)})
             tween(filterPanel, 0.2, {Size = UDim2.new(1, -16, 0, 0)})
+            local tw = tween(row, 0.22, {Size = UDim2.new(1, -10, 0, 46)})
             tw.Completed:Connect(function()
                 if not expanded then filterPanel.Visible = false end
             end)
         end
+        expandBtn.Text = expanded and "▲" or "▼"
     end)
 
     local on = false
@@ -1746,7 +1793,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS UI
+-- TP PETS UI (MEJORADO CON MÁS INFO)
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -1862,7 +1909,12 @@ end
 local TPFilters = {}
 for _, info in ipairs(rarityNames) do TPFilters[info.key] = true end
 
+local TPVariantFilters = {
+    normal = true, oro = true, diamante = true,
+}
+
 local function tpPasses(e)
+    if not TPVariantFilters[e.variant] then return false end
     if e.rarityKey then return TPFilters[e.rarityKey] == true end
     for _, info in ipairs(rarityNames) do
         if not TPFilters[info.key] then return false end
@@ -1876,7 +1928,7 @@ local function tpBuildEntry(parent, e, order, onClick)
     btn.AutoButtonColor = false
     btn.BackgroundColor3 = BG_ROW
     btn.BorderSizePixel = 0
-    btn.Size = UDim2.new(1, 0, 0, 52)
+    btn.Size = UDim2.new(1, 0, 0, 58)
     btn.Text = ""
     btn.LayoutOrder = order
     btn.Parent = parent
@@ -1888,7 +1940,7 @@ local function tpBuildEntry(parent, e, order, onClick)
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
     nameLbl.Position = UDim2.fromOffset(10, 4)
-    nameLbl.Size = UDim2.new(1, -104, 0, 24)
+    nameLbl.Size = UDim2.new(1, -104, 0, 22)
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.Text = e.name .. (e.number and ("  #" .. e.number) or "")
     styleText(nameLbl, 14, true, TEXT_MAIN, FONT2)
@@ -1896,12 +1948,21 @@ local function tpBuildEntry(parent, e, order, onClick)
 
     local infoLbl = Instance.new("TextLabel")
     infoLbl.BackgroundTransparency = 1
-    infoLbl.Position = UDim2.fromOffset(10, 28)
-    infoLbl.Size = UDim2.new(1, -104, 0, 18)
+    infoLbl.Position = UDim2.fromOffset(10, 26)
+    infoLbl.Size = UDim2.new(1, -104, 0, 16)
     infoLbl.TextXAlignment = Enum.TextXAlignment.Left
-    infoLbl.Text = string.format("%s · %d studs", T(e.rarity or "Rareza ?"), math.floor(e.dist + 0.5))
+    infoLbl.Text = string.format("Rareza: %s", T(e.rarity or "Rareza ?"))
     styleText(infoLbl, 11, true, TEXT_SUB, FONT2)
     infoLbl.Parent = btn
+
+    local distLbl = Instance.new("TextLabel")
+    distLbl.BackgroundTransparency = 1
+    distLbl.Position = UDim2.fromOffset(10, 40)
+    distLbl.Size = UDim2.new(1, -104, 0, 14)
+    distLbl.TextXAlignment = Enum.TextXAlignment.Left
+    distLbl.Text = string.format("Distancia: %d studs", math.floor(e.dist + 0.5))
+    styleText(distLbl, 10, true, TEXT_SUB, FONT2)
+    distLbl.Parent = btn
 
     local badge = Instance.new("Frame")
     badge.AnchorPoint = Vector2.new(1, 0.5)
@@ -1937,6 +1998,7 @@ local function addTPPetsRow()
     boxLayout.SortOrder = Enum.SortOrder.LayoutOrder
     boxLayout.Parent = box
 
+    -- Cabecera
     local header = makeRow(46)
     header.Size = UDim2.new(1, 0, 0, 46)
     header.LayoutOrder = 1
@@ -1953,7 +2015,7 @@ local function addTPPetsRow()
 
     local searchBtn = Instance.new("TextButton")
     searchBtn.AutoButtonColor = false
-    searchBtn.BackgroundColor3 = ACCENT_TOP
+    searchBtn.BackgroundColor3 = RED_TOP
     searchBtn.BorderSizePixel = 0
     searchBtn.AnchorPoint = Vector2.new(1, 0.5)
     searchBtn.Position = UDim2.new(1, -10, 0.5, 0)
@@ -1962,10 +2024,10 @@ local function addTPPetsRow()
     styleText(searchBtn, 12, true, TEXT_MAIN, FONT)
     searchBtn.Parent = header
     applyCorner(searchBtn, 7)
-    applyGradient(searchBtn, ACCENT_TOP, ACCENT_BOT, 90)
+    applyGradient(searchBtn, RED_TOP, RED_BOT, 90)
     Lang.bind(function() searchBtn.Text = T("BUSCAR") end)
     searchBtn.MouseEnter:Connect(function() tween(searchBtn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 90, 90)}) end)
-    searchBtn.MouseLeave:Connect(function() tween(searchBtn, 0.12, {BackgroundColor3 = ACCENT_TOP}) end)
+    searchBtn.MouseLeave:Connect(function() tween(searchBtn, 0.12, {BackgroundColor3 = RED_TOP}) end)
 
     local expandBtn = Instance.new("TextButton")
     expandBtn.AutoButtonColor = false
@@ -1980,9 +2042,10 @@ local function addTPPetsRow()
     applyCorner(expandBtn, 6)
     applyStroke(expandBtn, 1, BORDER, 0.5)
 
+    -- Panel filtros rarezas
     local filterPanel = Instance.new("Frame")
     filterPanel.Size = UDim2.new(1, 0, 0, 0)
-    filterPanel.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    filterPanel.BackgroundColor3 = BG_SUB
     filterPanel.BorderSizePixel = 0
     filterPanel.ClipsDescendants = true
     filterPanel.Visible = false
@@ -1991,13 +2054,128 @@ local function addTPPetsRow()
     applyCorner(filterPanel, 8)
     applyStroke(filterPanel, 1, BORDER, 0.5)
 
+    local filterButtons = {}
+    local function renderFilter(info)
+        local data = filterButtons[info.key]
+        local enabled = TPFilters[info.key]
+        data.button.Text = (enabled and "✓ " or "○ ") .. T(info.label)
+        if enabled then
+            data.grad.Color = ColorSequence.new(Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35))
+        else
+            data.grad.Color = ColorSequence.new(Color3.fromRGB(75, 75, 80), Color3.fromRGB(35, 35, 40))
+        end
+    end
+
+    for i, info in ipairs(rarityNames) do
+        local col = (i - 1) % 2
+        local line = math.floor((i - 1) / 2)
+        local button = Instance.new("TextButton")
+        button.AutoButtonColor = false
+        button.BackgroundColor3 = WHITE
+        button.BorderSizePixel = 0
+        button.Position = UDim2.fromOffset(6 + col * 145, 6 + line * 22)
+        button.Size = UDim2.fromOffset(137, 20)
+        button.Text = ""
+        button.TextWrapped = true
+        styleText(button, 11, true, TEXT_MAIN, FONT2)
+        applyCorner(button, 4)
+        applyStroke(button, 1, BORDER, 0.5)
+        local grad = applyGradient(button, GREEN_TOP, Color3.fromRGB(25, 90, 35), 90)
+        button.Parent = filterPanel
+        filterButtons[info.key] = {button = button, grad = grad}
+        button.Activated:Connect(function()
+            TPFilters[info.key] = not TPFilters[info.key]
+            renderFilter(info)
+            render()
+        end)
+        Lang.bind(function() renderFilter(info) end)
+    end
+
+    -- Filtros de variante (Normal/Oro/Diamante)
+    local variantRow = Instance.new("Frame")
+    variantRow.Position = UDim2.fromOffset(6, 98)
+    variantRow.Size = UDim2.new(1, -12, 0, 24)
+    variantRow.BackgroundTransparency = 1
+    variantRow.Parent = filterPanel
+
+    local variantLabel = Instance.new("TextLabel")
+    variantLabel.BackgroundTransparency = 1
+    variantLabel.Position = UDim2.fromOffset(0, 0)
+    variantLabel.Size = UDim2.fromOffset(58, 24)
+    variantLabel.Text = "Variante:"
+    variantLabel.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(variantLabel, 11, false, TEXT_SUB, FONT2)
+    variantLabel.Parent = variantRow
+
+    local variantOrder = {"normal", "oro", "diamante"}
+    local variantNames = {
+        normal = "Normal", oro = "Oro", diamante = "Diamante",
+    }
+    local variantButtons = {}
+
+    for i, vkey in ipairs(variantOrder) do
+        local b = Instance.new("TextButton")
+        b.AutoButtonColor = false
+        b.BackgroundColor3 = WHITE
+        b.BorderSizePixel = 0
+        b.Position = UDim2.fromOffset(58 + (i - 1) * 88, 0)
+        b.Size = UDim2.fromOffset(82, 24)
+        b.Text = "✓ " .. variantNames[vkey]
+        styleText(b, 11, true, TEXT_MAIN, FONT2)
+        b.Parent = variantRow
+        applyCorner(b, 4)
+        applyStroke(b, 1, BORDER, 0.5)
+        local vgrad = applyGradient(b, Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35), 90)
+        variantButtons[vkey] = {button = b, grad = vgrad}
+
+        b.Activated:Connect(function()
+            TPVariantFilters[vkey] = not TPVariantFilters[vkey]
+            local active = TPVariantFilters[vkey]
+            b.Text = (active and "✓ " or "○ ") .. variantNames[vkey]
+            vgrad.Color = active
+                and ColorSequence.new(Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35))
+                or ColorSequence.new(Color3.fromRGB(75, 75, 80), Color3.fromRGB(35, 35, 40))
+            render()
+        end)
+    end
+
+    -- Barra de estado + contador
+    local statusBar = Instance.new("Frame")
+    statusBar.Size = UDim2.new(1, 0, 0, 30)
+    statusBar.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    statusBar.BorderSizePixel = 0
+    statusBar.LayoutOrder = 3
+    statusBar.Parent = box
+    applyCorner(statusBar, 8)
+    applyStroke(statusBar, 1, BORDER, 0.5)
+
+    local statusDot = Instance.new("Frame")
+    statusDot.AnchorPoint = Vector2.new(0, 0.5)
+    statusDot.Position = UDim2.fromOffset(10, 0.5)
+    statusDot.Size = UDim2.fromOffset(8, 8)
+    statusDot.BackgroundColor3 = RED_TOP
+    statusDot.BorderSizePixel = 0
+    statusDot.Parent = statusBar
+    applyCorner(statusDot, 4)
+
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Size = UDim2.new(1, 0, 0, 24)
-    status.LayoutOrder = 3
+    status.Position = UDim2.fromOffset(24, 0)
+    status.Size = UDim2.new(1, -30, 1, 0)
     status.TextWrapped = true
+    status.TextXAlignment = Enum.TextXAlignment.Left
     styleText(status, 12, true, TEXT_SUB, FONT2)
-    status.Parent = box
+    status.Parent = statusBar
+
+    local counterLbl = Instance.new("TextLabel")
+    counterLbl.BackgroundTransparency = 1
+    counterLbl.AnchorPoint = Vector2.new(1, 0.5)
+    counterLbl.Position = UDim2.new(1, -10, 0.5, 0)
+    counterLbl.Size = UDim2.fromOffset(60, 16)
+    counterLbl.TextXAlignment = Enum.TextXAlignment.Right
+    counterLbl.Text = "0 / 0"
+    styleText(counterLbl, 11, false, RED_TOP, FONT)
+    counterLbl.Parent = statusBar
 
     local statusFn
     local function setStatus(fn)
@@ -2006,6 +2184,7 @@ local function addTPPetsRow()
     end
     setStatus(function() return T("Pulsa BUSCAR para ver las mascotas del mapa") end)
 
+    -- Lista de mascotas
     local list = Instance.new("Frame")
     list.BackgroundTransparency = 1
     list.BorderSizePixel = 0
@@ -2050,11 +2229,17 @@ local function addTPPetsRow()
 
     local function render()
         clearList()
-        if not lastList then return end
+        if not lastList then
+            counterLbl.Text = "0 / 0"
+            return
+        end
         local shown = {}
         for _, e in ipairs(lastList) do
             if tpPasses(e) then table.insert(shown, e) end
         end
+
+        counterLbl.Text = string.format("%d / %d", #shown, #lastList)
+
         if #lastList == 0 then
             setStatus(function() return T("No se ha encontrado ninguna mascota ahora mismo") end)
             return
@@ -2090,43 +2275,6 @@ local function addTPPetsRow()
         render()
     end
 
-    local filterButtons = {}
-    local function renderFilter(info)
-        local data = filterButtons[info.key]
-        local enabled = TPFilters[info.key]
-        data.button.Text = (enabled and "✓ " or "○ ") .. T(info.label)
-        if enabled then
-            data.grad.Color = ColorSequence.new(Color3.fromRGB(80, 170, 75), Color3.fromRGB(25, 90, 35))
-        else
-            data.grad.Color = ColorSequence.new(Color3.fromRGB(75, 75, 80), Color3.fromRGB(35, 35, 40))
-        end
-    end
-
-    for i, info in ipairs(rarityNames) do
-        local col = (i - 1) % 2
-        local line = math.floor((i - 1) / 2)
-        local button = Instance.new("TextButton")
-        button.AutoButtonColor = false
-        button.BackgroundColor3 = WHITE
-        button.BorderSizePixel = 0
-        button.Position = UDim2.fromOffset(6 + col * 145, 6 + line * 22)
-        button.Size = UDim2.fromOffset(137, 20)
-        button.Text = ""
-        button.TextWrapped = true
-        styleText(button, 11, true, TEXT_MAIN, FONT2)
-        applyCorner(button, 4)
-        applyStroke(button, 1, BORDER, 0.5)
-        local grad = applyGradient(button, GREEN_TOP, Color3.fromRGB(25, 90, 35), 90)
-        button.Parent = filterPanel
-        filterButtons[info.key] = {button = button, grad = grad}
-        button.Activated:Connect(function()
-            TPFilters[info.key] = not TPFilters[info.key]
-            renderFilter(info)
-            render()
-        end)
-        Lang.bind(function() renderFilter(info) end)
-    end
-
     local expanded = false
     expandBtn.Activated:Connect(function()
         expanded = not expanded
@@ -2134,7 +2282,7 @@ local function addTPPetsRow()
         expandBtn.Text = expanded and "▲" or "▼"
         if expanded then
             filterPanel.Size = UDim2.new(1, 0, 0, 0)
-            tween(filterPanel, 0.22, {Size = UDim2.new(1, 0, 0, 96)})
+            tween(filterPanel, 0.22, {Size = UDim2.new(1, 0, 0, 128)})
         else
             local tw = tween(filterPanel, 0.2, {Size = UDim2.new(1, 0, 0, 0)})
             tw.Completed:Connect(function()
@@ -2183,7 +2331,7 @@ local function addDiscordRow()
 
     local copyBtn = Instance.new("TextButton")
     copyBtn.AutoButtonColor = false
-    copyBtn.BackgroundColor3 = ACCENT_TOP
+    copyBtn.BackgroundColor3 = RED_TOP
     copyBtn.BorderSizePixel = 0
     copyBtn.Position = UDim2.new(0.5, -95, 0, 130)
     copyBtn.Size = UDim2.fromOffset(190, 36)
@@ -2191,7 +2339,7 @@ local function addDiscordRow()
     styleText(copyBtn, 13, true, TEXT_MAIN, FONT)
     copyBtn.Parent = row
     applyCorner(copyBtn, 8)
-    applyGradient(copyBtn, ACCENT_TOP, ACCENT_BOT, 90)
+    applyGradient(copyBtn, RED_TOP, RED_BOT, 90)
 
     local copyText = "COPIAR LINK"
     Lang.bind(function()
@@ -2265,7 +2413,7 @@ local function addLanguageRow()
         button.Parent = row
         applyCorner(button, 6)
         applyStroke(button, 1, BORDER, 0.5)
-        local grad = applyGradient(button, ACCENT_TOP, ACCENT_BOT, 90)
+        local grad = applyGradient(button, RED_TOP, RED_BOT, 90)
         options[info.code] = {button = button, grad = grad, name = info.name}
         button.Activated:Connect(function() Lang.set(info.code) end)
     end
@@ -2285,7 +2433,7 @@ local function addLanguageRow()
             option.button.Text = (active and "✓ " or "") .. option.name
             option.grad.Color = active
                 and ColorSequence.new(GREEN_TOP, GREEN_BOT)
-                or ColorSequence.new(ACCENT_TOP, ACCENT_BOT)
+                or ColorSequence.new(RED_TOP, RED_BOT)
         end
     end)
 
@@ -2293,13 +2441,20 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
--- SPEED HACK CON TIMER
+-- SPEED HACK CON TIMER (CORREGIDO: título del botón principal visible)
 ----------------------------------------------------------------------
 
 local function addSpeedHackRowWithTimer()
     local row = makeRow(46)
-    local baseHeight = 46
-    local expandedHeight = 222
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.Size = UDim2.new(1, -10, 0, 46)
+
+    -- Header principal (SIEMPRE visible con "Speed Hack")
+    local header = Instance.new("Frame")
+    header.BackgroundTransparency = 1
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.LayoutOrder = 1
+    header.Parent = row
 
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
@@ -2308,7 +2463,7 @@ local function addSpeedHackRowWithTimer()
     label.Text = "Speed Hack"
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
-    label.Parent = row
+    label.Parent = header
 
     local btn = Instance.new("TextButton")
     btn.AutoButtonColor = false
@@ -2318,7 +2473,7 @@ local function addSpeedHackRowWithTimer()
     btn.Position = UDim2.new(1, -10, 0, 23)
     btn.Size = UDim2.fromOffset(46, 24)
     btn.Text = ""
-    btn.Parent = row
+    btn.Parent = header
     applyCorner(btn, 12)
     applyStroke(btn, 1, BORDER, 0.5)
 
@@ -2331,12 +2486,14 @@ local function addSpeedHackRowWithTimer()
     bKnob.Parent = btn
     applyCorner(bKnob, 9)
 
+    -- Sub-contenedor (crece con AutomaticSize al abrir)
     local subContainer = Instance.new("Frame")
     subContainer.Position = UDim2.fromOffset(8, 48)
     subContainer.Size = UDim2.new(1, -16, 0, 0)
     subContainer.BackgroundTransparency = 1
     subContainer.ClipsDescendants = true
     subContainer.Visible = false
+    subContainer.LayoutOrder = 2
     subContainer.Parent = row
 
     local subLayout = Instance.new("UIListLayout")
@@ -2344,11 +2501,22 @@ local function addSpeedHackRowWithTimer()
     subLayout.SortOrder = Enum.SortOrder.LayoutOrder
     subLayout.Parent = subContainer
 
+    -- Título del bloque dentro del sub-contenedor
+    local subTitle = Instance.new("TextLabel")
+    subTitle.BackgroundTransparency = 1
+    subTitle.Size = UDim2.new(1, 0, 0, 16)
+    subTitle.LayoutOrder = 1
+    subTitle.Text = "↳ Speed Hack"
+    subTitle.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(subTitle, 11, false, RED_TOP, FONT2)
+    subTitle.Parent = subContainer
+
+    -- Sub-fila 1: Timer toggle
     local timerRow = Instance.new("Frame")
     timerRow.Size = UDim2.new(1, 0, 0, 40)
-    timerRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    timerRow.BackgroundColor3 = BG_SUB
     timerRow.BorderSizePixel = 0
-    timerRow.LayoutOrder = 1
+    timerRow.LayoutOrder = 2
     timerRow.Parent = subContainer
     applyCorner(timerRow, 7)
     applyStroke(timerRow, 1, BORDER, 0.5)
@@ -2383,11 +2551,12 @@ local function addSpeedHackRowWithTimer()
     timerKnob.Parent = timerBtn
     applyCorner(timerKnob, 8)
 
+    -- Sub-fila 2: Tiempo slider
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, 0, 0, 58)
-    sliderRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    sliderRow.BackgroundColor3 = BG_SUB
     sliderRow.BorderSizePixel = 0
-    sliderRow.LayoutOrder = 2
+    sliderRow.LayoutOrder = 3
     sliderRow.Parent = subContainer
     applyCorner(sliderRow, 7)
     applyStroke(sliderRow, 1, BORDER, 0.5)
@@ -2408,7 +2577,7 @@ local function addSpeedHackRowWithTimer()
     sValueLabel.Size = UDim2.new(0.3, 0, 0, 18)
     sValueLabel.TextXAlignment = Enum.TextXAlignment.Right
     sValueLabel.Text = "2.00s"
-    styleText(sValueLabel, 12, false, ACCENT_TOP, FONT)
+    styleText(sValueLabel, 12, false, RED_TOP, FONT)
     sValueLabel.Parent = sliderRow
 
     local sHit = Instance.new("TextButton")
@@ -2434,7 +2603,7 @@ local function addSpeedHackRowWithTimer()
     sFill.BorderSizePixel = 0
     sFill.Parent = sTrack
     applyCorner(sFill, 5)
-    applyGradient(sFill, ACCENT_TOP, ACCENT_BOT, 0)
+    applyGradient(sFill, RED_TOP, RED_BOT, 0)
 
     local sKnob = Instance.new("Frame")
     sKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2443,7 +2612,7 @@ local function addSpeedHackRowWithTimer()
     sKnob.BorderSizePixel = 0
     sKnob.Parent = sHit
     applyCorner(sKnob, 7)
-    applyStroke(sKnob, 2, ACCENT_TOP, 0)
+    applyStroke(sKnob, 2, RED_TOP, 0)
 
     local sValue = State.speedTimerValue
     local sMin, sMax = 0.5, 5.0
@@ -2485,11 +2654,12 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
+    -- Sub-fila 3: Auto Speed slider
     local autoSliderRow = Instance.new("Frame")
     autoSliderRow.Size = UDim2.new(1, 0, 0, 58)
-    autoSliderRow.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    autoSliderRow.BackgroundColor3 = BG_SUB
     autoSliderRow.BorderSizePixel = 0
-    autoSliderRow.LayoutOrder = 3
+    autoSliderRow.LayoutOrder = 4
     autoSliderRow.Parent = subContainer
     applyCorner(autoSliderRow, 7)
     applyStroke(autoSliderRow, 1, BORDER, 0.5)
@@ -2510,7 +2680,7 @@ local function addSpeedHackRowWithTimer()
     aValueLabel.Size = UDim2.new(0.3, 0, 0, 18)
     aValueLabel.TextXAlignment = Enum.TextXAlignment.Right
     aValueLabel.Text = "1.00s"
-    styleText(aValueLabel, 12, false, ACCENT_TOP, FONT)
+    styleText(aValueLabel, 12, false, RED_TOP, FONT)
     aValueLabel.Parent = autoSliderRow
 
     local aHit = Instance.new("TextButton")
@@ -2536,7 +2706,7 @@ local function addSpeedHackRowWithTimer()
     aFill.BorderSizePixel = 0
     aFill.Parent = aTrack
     applyCorner(aFill, 5)
-    applyGradient(aFill, ACCENT_TOP, ACCENT_BOT, 0)
+    applyGradient(aFill, RED_TOP, RED_BOT, 0)
 
     local aKnob = Instance.new("Frame")
     aKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2545,7 +2715,7 @@ local function addSpeedHackRowWithTimer()
     aKnob.BorderSizePixel = 0
     aKnob.Parent = aHit
     applyCorner(aKnob, 7)
-    applyStroke(aKnob, 2, ACCENT_TOP, 0)
+    applyStroke(aKnob, 2, RED_TOP, 0)
 
     local aValue = State.speedStopDuration
     local aMin, aMax = 0.5, 5.0
@@ -2587,17 +2757,23 @@ local function addSpeedHackRowWithTimer()
         end
     end))
 
+    -- Altura real del sub-container cuando está visible
+    local SUB_HEIGHT = 16 + 6 + 40 + 6 + 58 + 6 + 58 -- 190
+    local ROW_HEADER = 46
+    local ROW_PAD = 8
+
     local speedOn = false
 
     local function updateVisibility()
         if speedOn then
             subContainer.Visible = true
             subContainer.Size = UDim2.new(1, -16, 0, 0)
-            tween(row, 0.24, {Size = UDim2.new(1, -10, 0, expandedHeight)})
-            tween(subContainer, 0.24, {Size = UDim2.new(1, -16, 0, 146)})
+            -- Animar sub-container y row juntos
+            tween(subContainer, 0.24, {Size = UDim2.new(1, -16, 0, SUB_HEIGHT)})
+            tween(row, 0.24, {Size = UDim2.new(1, -10, 0, ROW_HEADER + ROW_PAD + SUB_HEIGHT)})
         else
-            local tw = tween(row, 0.22, {Size = UDim2.new(1, -10, 0, baseHeight)})
-            tween(subContainer, 0.22, {Size = UDim2.new(1, -16, 0, 0)})
+            tween(subContainer, 0.2, {Size = UDim2.new(1, -16, 0, 0)})
+            local tw = tween(row, 0.22, {Size = UDim2.new(1, -10, 0, ROW_HEADER)})
             tw.Completed:Connect(function()
                 if not speedOn then subContainer.Visible = false end
             end)
@@ -2723,29 +2899,39 @@ local iconBtn = makeRedButton(root, "🏰", UDim2.fromOffset(52, 46), UDim2.from
 iconBtn.Name = "MinimizedIcon"
 iconBtn.Visible = false
 
+-- Guardar la posición del panel antes de minimizar para que al restaurar quede IGUAL
+local panelPositionBeforeMinimize = panel.Position
+
 local function setMinimized(value)
     minimized = value
+    if minimized then
+        panelPositionBeforeMinimize = panel.Position
+    end
     for _, item in ipairs(bodyItems) do item.Visible = not minimized end
     iconBtn.Visible = minimized
     if minimized then
         tween(iconBtn, 0.18, {Size = UDim2.fromOffset(46, 42)})
     else
         tween(iconBtn, 0.18, {Size = UDim2.fromOffset(52, 46)})
+        panel.Position = panelPositionBeforeMinimize
     end
 end
 
 minBtn.Activated:Connect(function() setMinimized(true) end)
 
+-- Drag del icono minimizado (solo mueve el icono, NO el panel)
 do
     local pressing = false
     local moved = false
     local dragStart, startPos
+    local iconOriginalPos = iconBtn.Position
+
     iconBtn.InputBegan:Connect(function(input)
         if isPress(input) then
             pressing = true
             moved = false
             dragStart = input.Position
-            startPos = root.Position
+            startPos = iconBtn.Position
         end
     end)
     track(UserInputService.InputChanged:Connect(function(input)
@@ -2753,7 +2939,7 @@ do
             local delta = input.Position - dragStart
             if delta.Magnitude > 8 then moved = true end
             if moved then
-                root.Position = UDim2.new(
+                iconBtn.Position = UDim2.new(
                     startPos.X.Scale, startPos.X.Offset + delta.X,
                     startPos.Y.Scale, startPos.Y.Offset + delta.Y
                 )
@@ -2763,7 +2949,11 @@ do
     track(UserInputService.InputEnded:Connect(function(input)
         if pressing and isPress(input) then
             pressing = false
-            if not moved then setMinimized(false) end
+            if not moved then
+                -- Restaurar el icono a su posición original y abrir panel sin moverlo
+                iconBtn.Position = iconOriginalPos
+                setMinimized(false)
+            end
         end
     end))
 end
@@ -2835,7 +3025,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA CURRADA
+-- PANTALLA DE CARGA TOP
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -2844,105 +3034,138 @@ local function playLoadingScreen()
     local overlay = Instance.new("CanvasGroup")
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
-    overlay.BackgroundColor3 = Color3.fromRGB(8, 9, 12)
-    overlay.BackgroundTransparency = 0.1
+    overlay.BackgroundColor3 = BG_DEEP
+    overlay.BackgroundTransparency = 0.05
     overlay.BorderSizePixel = 0
     overlay.Active = true
     overlay.Parent = gui
 
-    local bgGlow = Instance.new("ImageLabel")
-    bgGlow.Size = UDim2.fromOffset(500, 500)
-    bgGlow.AnchorPoint = Vector2.new(0.5, 0.5)
-    bgGlow.Position = UDim2.fromScale(0.5, 0.5)
-    bgGlow.BackgroundTransparency = 1
-    bgGlow.Image = "rbxassetid://5028857084"
-    bgGlow.ImageColor3 = ACCENT_TOP
-    bgGlow.ImageTransparency = 0.75
-    bgGlow.ScaleType = Enum.ScaleType.Slice
-    bgGlow.SliceCenter = Rect.new(24, 24, 276, 276)
-    bgGlow.Parent = overlay
+    -- Halos rojos en el fondo
+    for i = 1, 3 do
+        local halo = Instance.new("ImageLabel")
+        halo.AnchorPoint = Vector2.new(0.5, 0.5)
+        halo.Position = UDim2.fromScale(0.5, 0.5)
+        halo.Size = UDim2.fromOffset(350 + i * 120, 350 + i * 120)
+        halo.BackgroundTransparency = 1
+        halo.Image = "rbxassetid://5028857084"
+        halo.ImageColor3 = RED_BOT
+        halo.ImageTransparency = 0.85 - i * 0.05
+        halo.ScaleType = Enum.ScaleType.Slice
+        halo.SliceCenter = Rect.new(24, 24, 276, 276)
+        halo.Parent = overlay
+    end
 
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(360, 200)
+    card.Size = UDim2.fromOffset(380, 220)
     card.BackgroundColor3 = BG_PANEL
     card.BackgroundTransparency = 0.05
     card.BorderSizePixel = 0
     card.Parent = overlay
-    applyCorner(card, 14)
-    applyStroke(card, 1.5, BORDER, 0.3)
+    applyCorner(card, 16)
+    applyStroke(card, 1.5, RED_BOT, 0.5)
 
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    -- Aro animado girando alrededor del logo
-    local ring = Instance.new("Frame")
-    ring.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring.Position = UDim2.new(0.5, 0, 0, 62)
-    ring.Size = UDim2.fromOffset(68, 68)
-    ring.BackgroundTransparency = 1
-    ring.Parent = card
+    -- Doble aro giratorio
+    local ring1 = Instance.new("Frame")
+    ring1.AnchorPoint = Vector2.new(0.5, 0.5)
+    ring1.Position = UDim2.new(0.5, 0, 0, 68)
+    ring1.Size = UDim2.fromOffset(80, 80)
+    ring1.BackgroundTransparency = 1
+    ring1.Parent = card
+    local rs1 = Instance.new("UIStroke")
+    rs1.Thickness = 3
+    rs1.Color = RED_TOP
+    rs1.Transparency = 0.15
+    rs1.Parent = ring1
+    applyCorner(ring1, 40)
 
-    local ringStroke = Instance.new("UIStroke")
-    ringStroke.Thickness = 3
-    ringStroke.Color = ACCENT_TOP
-    ringStroke.Transparency = 0.2
-    ringStroke.Parent = ring
-    applyCorner(ring, 34)
+    local ring2 = Instance.new("Frame")
+    ring2.AnchorPoint = Vector2.new(0.5, 0.5)
+    ring2.Position = UDim2.new(0.5, 0, 0, 68)
+    ring2.Size = UDim2.fromOffset(64, 64)
+    ring2.BackgroundTransparency = 1
+    ring2.Parent = card
+    local rs2 = Instance.new("UIStroke")
+    rs2.Thickness = 2
+    rs2.Color = RED_GLOW
+    rs2.Transparency = 0.4
+    rs2.Parent = ring2
+    applyCorner(ring2, 32)
 
-    local ringDot = Instance.new("Frame")
-    ringDot.AnchorPoint = Vector2.new(0.5, 0.5)
-    ringDot.Position = UDim2.new(0.5, 0, 0, 0)
-    ringDot.Size = UDim2.fromOffset(10, 10)
-    ringDot.BackgroundColor3 = TEXT_MAIN
-    ringDot.BorderSizePixel = 0
-    ringDot.Parent = ring
-    applyCorner(ringDot, 5)
+    -- Pivotes giratorios
+    local pivot1 = Instance.new("Frame")
+    pivot1.AnchorPoint = Vector2.new(0.5, 0.5)
+    pivot1.Position = UDim2.new(0.5, 0, 0, 68)
+    pivot1.Size = UDim2.fromOffset(1, 1)
+    pivot1.BackgroundTransparency = 1
+    pivot1.Parent = card
 
-    local ringPivot = Instance.new("Frame")
-    ringPivot.AnchorPoint = Vector2.new(0.5, 0.5)
-    ringPivot.Position = UDim2.new(0.5, 0, 0, 62)
-    ringPivot.Size = UDim2.fromOffset(1, 1)
-    ringPivot.BackgroundTransparency = 1
-    ringPivot.Parent = card
+    local dot1 = Instance.new("Frame")
+    dot1.AnchorPoint = Vector2.new(0.5, 0.5)
+    dot1.Position = UDim2.fromOffset(0, -40)
+    dot1.Size = UDim2.fromOffset(10, 10)
+    dot1.BackgroundColor3 = TEXT_MAIN
+    dot1.BorderSizePixel = 0
+    dot1.Parent = pivot1
+    applyCorner(dot1, 5)
 
-    ringDot.Parent = ringPivot
-    ringDot.Position = UDim2.fromOffset(0, -34)
+    local pivot2 = Instance.new("Frame")
+    pivot2.AnchorPoint = Vector2.new(0.5, 0.5)
+    pivot2.Position = UDim2.new(0.5, 0, 0, 68)
+    pivot2.Size = UDim2.fromOffset(1, 1)
+    pivot2.BackgroundTransparency = 1
+    pivot2.Parent = card
 
+    local dot2 = Instance.new("Frame")
+    dot2.AnchorPoint = Vector2.new(0.5, 0.5)
+    dot2.Position = UDim2.fromOffset(0, -32)
+    dot2.Size = UDim2.fromOffset(6, 6)
+    dot2.BackgroundColor3 = RED_TOP
+    dot2.BorderSizePixel = 0
+    dot2.Parent = pivot2
+    applyCorner(dot2, 3)
+
+    -- Logo central
     local logo = Instance.new("TextLabel")
     logo.BackgroundTransparency = 1
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
-    logo.Position = UDim2.new(0.5, 0, 0, 62)
-    logo.Size = UDim2.fromOffset(50, 50)
+    logo.Position = UDim2.new(0.5, 0, 0, 68)
+    logo.Size = UDim2.fromOffset(52, 52)
     logo.Text = "🏰"
     styleText(logo, 30, true, TEXT_MAIN, FONT)
     logo.Parent = card
 
+    -- Nombre
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.fromOffset(0, 112)
-    nameLbl.Size = UDim2.new(1, 0, 0, 26)
+    nameLbl.Position = UDim2.fromOffset(0, 124)
+    nameLbl.Size = UDim2.new(1, 0, 0, 30)
     nameLbl.Text = "FORTALEZA HUB"
-    styleText(nameLbl, 20, true, TEXT_MAIN, FONT)
+    styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
     nameLbl.Parent = card
 
+    -- Estado
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 140)
+    status.Position = UDim2.fromOffset(0, 154)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = card
 
+    -- Barra
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(24, 168)
-    trackBar.Size = UDim2.new(1, -48, 0, 12)
+    trackBar.Position = UDim2.fromOffset(28, 184)
+    trackBar.Size = UDim2.new(1, -56, 0, 14)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
     trackBar.Parent = card
-    applyCorner(trackBar, 6)
+    applyCorner(trackBar, 7)
     applyStroke(trackBar, 1, BORDER, 0.5)
 
     local fill = Instance.new("Frame")
@@ -2950,35 +3173,47 @@ local function playLoadingScreen()
     fill.BackgroundColor3 = WHITE
     fill.BorderSizePixel = 0
     fill.Parent = trackBar
-    applyCorner(fill, 6)
-    applyGradient(fill, ACCENT_TOP, ACCENT_BOT, 0)
+    applyCorner(fill, 7)
+    applyGradient(fill, RED_TOP, RED_BOT, 0)
 
     local shine = Instance.new("Frame")
-    shine.Size = UDim2.new(0, 40, 1, 0)
-    shine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    shine.Size = UDim2.new(0, 50, 1, 0)
+    shine.BackgroundColor3 = WHITE
     shine.BackgroundTransparency = 0.7
     shine.BorderSizePixel = 0
     shine.Parent = trackBar
 
+    -- Porcentaje grande
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.AnchorPoint = Vector2.new(1, 0.5)
-    pct.Position = UDim2.new(1, -6, 0, 182)
-    pct.Size = UDim2.fromOffset(50, 16)
+    pct.Position = UDim2.fromOffset(0, 198)
+    pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
-    styleText(pct, 11, false, ACCENT_TOP, FONT)
+    styleText(pct, 11, false, RED_TOP, FONT)
     pct.Parent = card
 
-    -- Rotar el aro continuamente
+    -- Versión
+    local ver = Instance.new("TextLabel")
+    ver.BackgroundTransparency = 1
+    ver.AnchorPoint = Vector2.new(1, 1)
+    ver.Position = UDim2.new(1, -12, 1, -8)
+    ver.Size = UDim2.fromOffset(60, 14)
+    ver.Text = "v" .. VERSION
+    ver.TextXAlignment = Enum.TextXAlignment.Right
+    styleText(ver, 10, false, TEXT_SUB, FONT2)
+    ver.Parent = card
+
+    -- Spins
     local spinToken = true
     task.spawn(function()
         while spinToken and card.Parent do
-            ringPivot.Rotation = (ringPivot.Rotation + 8) % 360
+            pivot1.Rotation = (pivot1.Rotation + 8) % 360
+            pivot2.Rotation = (pivot2.Rotation - 12) % 360
             task.wait(0.016)
         end
     end)
 
-    -- Animar brillo deslizante en la barra
+    -- Shine
     local shineToken = true
     task.spawn(function()
         while shineToken and card.Parent do
@@ -3000,8 +3235,10 @@ local function playLoadingScreen()
         pct.Text = math.floor(a * 100) .. "%"
         if a >= 1 then
             status.Text = T("¡Listo!")
-        elseif a >= 0.6 then
+        elseif a >= 0.7 then
             status.Text = T("Preparando funciones...")
+        elseif a >= 0.4 then
+            status.Text = T("Conectando...")
         else
             status.Text = T("Cargando recursos...")
         end
@@ -3019,7 +3256,7 @@ local function playLoadingScreen()
     tw.Completed:Wait()
     overlay:Destroy()
 
-    -- Efecto zoom/pop al mostrar el menú
+    -- Efecto zoom al mostrar
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 300))
     uiScale.Scale = target * 0.85
@@ -3034,7 +3271,6 @@ task.spawn(function()
     end
 end)
 
--- Selección inicial
 selectTab("PVP")
 refresh()
 
