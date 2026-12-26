@@ -1,8 +1,9 @@
 --[[
-    FORTALEZA HUB | V4.1
+    FORTALEZA HUB | V4.2
     Para Delta Executor (Android) - Luau
-    - Códigos: escaneo estricto (ProximityPrompt + StringValue/TextLabel 6 dígitos)
-    - Resto de V4.0 intacto
+    - Códigos: escaneo estricto en TODO el mapa (sin límite de distancia)
+    - Coordenadas: botón en Utilidad que muestra X,Y,Z en tiempo real
+    - Nueva pestaña Farmeo entre Principal y PVP
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -12,7 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "4.1"
+local VERSION = "4.2"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -54,6 +55,7 @@ local State = {
     speedTimerValue = 2,
     speedStopDuration = 1,
     fastLoadOn = false,
+    coordsOn = false,
 }
 
 ----------------------------------------------------------------------
@@ -517,7 +519,7 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS (escaneo ESTRICTO: solo lo que pediste)
+-- CÓDIGOS (escaneo ESTRICTO en todo el mapa, sin límite de distancia)
 ----------------------------------------------------------------------
 
 local Codes = {
@@ -525,10 +527,6 @@ local Codes = {
     found = {},
 }
 
--- Filtro estricto:
--- 1) ProximityPrompt cuyo ActionText/ObjectText contenga codigo, code, canjear o redeem
--- 2) StringValue con exactamente 6 dígitos
--- 3) TextLabel (o TextBox/TextButton) con exactamente 6 dígitos
 local function isSixDigits(str)
     return type(str) == "string" and str:match("^%d%d%d%d%d%d$") ~= nil
 end
@@ -556,25 +554,26 @@ local function getWorldPos(instance)
     return "?"
 end
 
+-- Escaneo ESTRICTO en TODO workspace (sin límite de distancia):
+-- 1) ProximityPrompt con codigo/código/code/canjear/redeem
+-- 2) StringValue con exactamente 6 dígitos
+-- 3) TextLabel / TextBox / TextButton con exactamente 6 dígitos
 local function codeScan()
     local list = {}
     local seen = {}
 
     for _, d in ipairs(workspace:GetDescendants()) do
-        -- 1) ProximityPrompt con texto de código/canje
         if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
             local code = ((d.ObjectText or "") .. " " .. (d.ActionText or "")):match("%d%d%d%d%d%d")
             if code and not seen[code] then
                 seen[code] = true
                 table.insert(list, {code = code, pos = getWorldPos(d), obj = d})
             end
-        -- 2) StringValue con 6 dígitos exactos
         elseif d:IsA("StringValue") and isSixDigits(d.Value) then
             if not seen[d.Value] then
                 seen[d.Value] = true
                 table.insert(list, {code = d.Value, pos = getWorldPos(d), obj = d})
             end
-        -- 3) TextLabel / TextBox / TextButton con 6 dígitos exactos
         elseif (d:IsA("TextLabel") or d:IsA("TextBox") or d:IsA("TextButton")) and isSixDigits(d.Text) then
             if not seen[d.Text] then
                 seen[d.Text] = true
@@ -587,7 +586,6 @@ local function codeScan()
     return list
 end
 
--- Intenta canjear un código automáticamente
 local function tryRedeemCode(code)
     local redeemed = false
 
@@ -631,6 +629,91 @@ local function tryRedeemCode(code)
 end
 
 ----------------------------------------------------------------------
+-- COORDENADAS (HUD flotante + copiar)
+----------------------------------------------------------------------
+
+local Coords = {
+    conn = nil,
+    label = nil,
+    gui = nil,
+    setter = nil,
+    token = 0,
+}
+
+function Coords.start(setter)
+    Coords.token += 1
+    local myToken = Coords.token
+    Coords.setter = setter
+
+    -- HUD flotante en la parte inferior derecha del jugador
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FH_CoordsHUD"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    screenGui.DisplayOrder = 998
+    screenGui.Parent = gui.Parent
+    Coords.gui = screenGui
+
+    local frame = Instance.new("Frame")
+    frame.AnchorPoint = Vector2.new(1, 1)
+    frame.Position = UDim2.new(1, -12, 1, -12)
+    frame.Size = UDim2.fromOffset(190, 34)
+    frame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+    frame.BackgroundTransparency = 0.1
+    frame.BorderSizePixel = 0
+    frame.Parent = screenGui
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 8)
+    c.Parent = frame
+    local s = Instance.new("UIStroke")
+    s.Thickness = 1.5
+    s.Color = Color3.fromRGB(140, 10, 10)
+    s.Transparency = 0.4
+    s.Parent = frame
+
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Position = UDim2.fromOffset(10, 0)
+    lbl.Size = UDim2.new(1, -20, 1, 0)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12
+    lbl.TextColor3 = Color3.fromRGB(245, 245, 250)
+    lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    lbl.TextStrokeTransparency = 0
+    lbl.Text = "📍 (0, 0, 0)"
+    lbl.Parent = frame
+    Coords.label = lbl
+
+    if Coords.conn then Coords.conn:Disconnect() end
+    Coords.conn = RunService.Heartbeat:Connect(function()
+        if Coords.token ~= myToken or not State.coordsOn then return end
+        local root = getRoot()
+        if not root then return end
+        local p = root.Position
+        local text = string.format("📍 (%.0f, %.0f, %.0f)", p.X, p.Y, p.Z)
+        lbl.Text = text
+        if Coords.setter then
+            pcall(Coords.setter, text)
+        end
+    end)
+end
+
+function Coords.stop()
+    Coords.token += 1
+    if Coords.conn then
+        Coords.conn:Disconnect()
+        Coords.conn = nil
+    end
+    if Coords.gui then
+        Coords.gui:Destroy()
+        Coords.gui = nil
+    end
+    Coords.label = nil
+    Coords.setter = nil
+end
+
+----------------------------------------------------------------------
 -- PALETA Y HELPERS
 ----------------------------------------------------------------------
 
@@ -657,6 +740,7 @@ local FONT2 = Enum.Font.GothamSemibold
 
 local TAB_COLORS = {
     PRINCIPAL = {top = Color3.fromRGB(110, 235, 90), bot = Color3.fromRGB(25, 130, 25)},
+    FARMEO = {top = Color3.fromRGB(100, 220, 180), bot = Color3.fromRGB(15, 110, 90)},
     PVP = {top = Color3.fromRGB(255, 80, 80), bot = Color3.fromRGB(140, 10, 10)},
     UTILIDAD = {top = Color3.fromRGB(255, 140, 60), bot = Color3.fromRGB(150, 60, 0)},
     DISCORD = {top = Color3.fromRGB(150, 110, 255), bot = Color3.fromRGB(70, 30, 160)},
@@ -790,6 +874,7 @@ local Lang = {
         ["Tiempo de Carga"] = "Loading Time",
         ["Códigos"] = "Codes",
         ["Principal"] = "Main",
+        ["Farmeo"] = "Farming",
         ["Good Mode"] = "Good Mode",
         ["Auto Hit"] = "Auto Hit",
         ["Rango Auto Hit"] = "Auto Hit Range",
@@ -810,6 +895,7 @@ local Lang = {
         ["No se encontró cuadro de canje. Código copiado al portapapeles."] = "No redeem box found. Code copied to clipboard.",
         ["Error al buscar códigos"] = "Error while searching for codes",
         ["✓ Código canjeado: "] = "✓ Code redeemed: ",
+        ["Coordenadas"] = "Coordinates",
     },
 }
 
@@ -1332,7 +1418,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES
+-- PESTAÑAS LATERALES (con Farmeo entre Principal y PVP)
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1407,13 +1493,16 @@ local function addTabButton(tab, text, x, y)
     return btn
 end
 
-addTabButton("PRINCIPAL", "🏠 PRINCIPAL", 0, 0)
-addTabButton("PVP", "⚔️ PVP", 0, 52)
-addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 108)
+-- Izquierda (con Farmeo entre Principal y PVP)
+addTabButton("PRINCIPAL", "🏠 PRINCIPAL", 0, -12)
+addTabButton("FARMEO", "🌾 FARMEO", 0, 40)
+addTabButton("PVP", "⚔️ PVP", 0, 92)
+addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 144)
+-- Derecha
 addTabButton("DISCORD", "💬 DISCORD", 452, -12)
-addTabButton("ADMIN", "🔥 ADMIN", 452, 44)
-addTabButton("VIP", "👑 VIP", 452, 100)
-addTabButton("CONFIG", "⚙️ CONFIG", 452, 156)
+addTabButton("ADMIN", "🔥 ADMIN", 452, 40)
+addTabButton("VIP", "👑 VIP", 452, 92)
+addTabButton("CONFIG", "⚙️ CONFIG", 452, 144)
 
 ----------------------------------------------------------------------
 -- ESP JUGADORES
@@ -3326,10 +3415,89 @@ local function addSpeedHackRowWithTimer()
 end
 
 ----------------------------------------------------------------------
+-- COORDENADAS ROW (NUEVO)
+----------------------------------------------------------------------
+
+local function addCoordsRow()
+    local row = makeRow(48)
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(12, 0)
+    label.Size = UDim2.new(1, -100, 1, 0)
+    Lang.bind(function() label.Text = T("Coordenadas") end)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 14, false, TEXT_MAIN, FONT2)
+    label.Parent = row
+
+    -- Texto de coordenadas en vivo dentro de la fila
+    local coordsLbl = Instance.new("TextLabel")
+    coordsLbl.BackgroundTransparency = 1
+    coordsLbl.Position = UDim2.fromOffset(118, 0)
+    coordsLbl.Size = UDim2.new(1, -170, 1, 0)
+    coordsLbl.TextXAlignment = Enum.TextXAlignment.Right
+    coordsLbl.Text = ""
+    styleText(coordsLbl, 11, false, RED_TOP, FONT)
+    coordsLbl.Parent = row
+
+    local switch = Instance.new("Frame")
+    switch.AnchorPoint = Vector2.new(1, 0.5)
+    switch.Position = UDim2.new(1, -10, 0.5, 0)
+    switch.Size = UDim2.fromOffset(46, 24)
+    switch.BackgroundColor3 = OFF_COL
+    switch.BorderSizePixel = 0
+    switch.Parent = row
+    applyCorner(switch, 12)
+    applyStroke(switch, 1, BORDER, 0.5)
+
+    local knob = Instance.new("Frame")
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new(0, 12, 0.5, 0)
+    knob.Size = UDim2.fromOffset(18, 18)
+    knob.BackgroundColor3 = TEXT_MAIN
+    knob.BorderSizePixel = 0
+    knob.Parent = switch
+    applyCorner(knob, 9)
+
+    local hit = Instance.new("TextButton")
+    hit.Text = ""
+    hit.BackgroundTransparency = 1
+    hit.Size = UDim2.fromScale(1, 1)
+    hit.Parent = switch
+
+    local on = false
+    local function set(value, silent)
+        on = value and true or false
+        if on then
+            tween(switch, 0.16, {BackgroundColor3 = GREEN_TOP})
+            tween(knob, 0.16, {Position = UDim2.new(1, -12, 0.5, 0)})
+        else
+            tween(switch, 0.16, {BackgroundColor3 = OFF_COL})
+            tween(knob, 0.16, {Position = UDim2.new(0, 12, 0.5, 0)})
+        end
+        State.coordsOn = on
+        if not silent then
+            if on then
+                Coords.start(function(text)
+                    coordsLbl.Text = text:gsub("📍 ", "")
+                end)
+            else
+                Coords.stop()
+                coordsLbl.Text = ""
+            end
+        end
+    end
+
+    hit.Activated:Connect(function() set(not on) end)
+    set(false, true)
+    registerRow(row, "UTILIDAD", "Coordenadas coords posicion position xyz")
+end
+
+----------------------------------------------------------------------
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
 addPlaceholder("PRINCIPAL", "🏠 PRINCIPAL")
+addPlaceholder("FARMEO", "🌾 FARMEO")
 
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
     State.goodOn = on
@@ -3374,6 +3542,7 @@ addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on
     if on then ESP.start() else ESP.stop() end
 end)
 addESPPetsRow()
+addCoordsRow()
 
 addTPPetsRow()
 addCodesRow()
@@ -3470,6 +3639,7 @@ local function cleanup()
     State.espPetsOn = false
     State.speedTimerOn = false
     State.fastLoadOn = false
+    State.coordsOn = false
 
     pcall(Good.stop)
     pcall(AutoHit.stop)
@@ -3482,6 +3652,7 @@ local function cleanup()
     pcall(ESP.stop)
     pcall(ESPPets.stop)
     pcall(FastLoad.stop)
+    pcall(Coords.stop)
 
     table.clear(Lang.listeners)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
