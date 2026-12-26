@@ -1,10 +1,8 @@
 --[[
-    FORTALEZA HUB | V3.9
+    FORTALEZA HUB | V4.1
     Para Delta Executor (Android) - Luau
-    - Nueva pestaña Principal
-    - Nuevo botón Códigos en Admin Abuse
-    - Auto Hit funcional (100HP)
-    - Tiempo de Carga corregido (solo objetos cercanos)
+    - Códigos: escaneo estricto (ProximityPrompt + StringValue/TextLabel 6 dígitos)
+    - Resto de V4.0 intacto
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -14,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "3.9"
+local VERSION = "4.1"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -307,7 +305,7 @@ function Good.stop()
 end
 
 ----------------------------------------------------------------------
--- AUTO HIT (FUNCIONAL - 100 HP)
+-- AUTO HIT
 ----------------------------------------------------------------------
 
 local AutoHit = {
@@ -349,17 +347,14 @@ local function autoHitFire(tool, npcRoot)
     local origAnchored = handle.Anchored
     local origCanCollide = handle.CanCollide
 
-    -- Mover el Handle directamente al NPC
     pcall(function()
         handle.Anchored = true
         handle.CanCollide = false
         handle.CFrame = CFrame.new(npcRoot.Position)
     end)
 
-    -- Activar el arma
     pcall(function() tool:Activate() end)
 
-    -- Simular toque físico
     pcall(function()
         if typeof(firetouchinterest) == "function" then
             firetouchinterest(handle, npcRoot, 0)
@@ -368,7 +363,6 @@ local function autoHitFire(tool, npcRoot)
         end
     end)
 
-    -- Esperar a que el servidor registre el daño
     task.wait(0.12)
 
     if handle and handle.Parent then
@@ -433,7 +427,7 @@ function AutoHit.stop()
 end
 
 ----------------------------------------------------------------------
--- TIEMPO DE CARGA CORREGIDO (solo objetos cercanos)
+-- TIEMPO DE CARGA
 ----------------------------------------------------------------------
 
 local FastLoad = {
@@ -443,24 +437,17 @@ local FastLoad = {
     origTweenCreate = nil,
 }
 
-local function getNearbyPromptDistance()
-    local root = getRoot()
-    if not root then return 15 end
-    return 15 -- radio de 15 studs alrededor del jugador
-end
-
 local function fastLoadLoop(myToken)
     task.spawn(function()
         while FastLoad.token == myToken and State.fastLoadOn do
             local root = getRoot()
             if root then
-                local radius = 15
                 for _, d in ipairs(workspace:GetDescendants()) do
                     if d:IsA("ProximityPrompt") then
                         local parentPart = d.Parent
                         if parentPart and parentPart:IsA("BasePart") then
                             local dist = (parentPart.Position - root.Position).Magnitude
-                            if dist <= radius then
+                            if dist <= 15 then
                                 if FastLoad.origPrompt[d] == nil then
                                     FastLoad.origPrompt[d] = d.HoldDuration
                                 end
@@ -478,11 +465,8 @@ end
 function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
-
-    -- Escanear prompts cercanos en loop
     fastLoadLoop(myToken)
 
-    -- Hook ProximityPromptService para prompts nuevos
     local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
     if ok and pps then
         local c = pps.PromptShown:Connect(function(prompt)
@@ -499,7 +483,6 @@ function FastLoad.start()
         table.insert(FastLoad.conns, c)
     end
 
-    -- Acelerar tweens de UI de carga
     if not FastLoad.origTweenCreate then
         FastLoad.origTweenCreate = TweenService.Create
         local origCreate = TweenService.Create
@@ -534,7 +517,7 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS (escanea códigos de 6 dígitos en el mapa)
+-- CÓDIGOS (escaneo ESTRICTO: solo lo que pediste)
 ----------------------------------------------------------------------
 
 local Codes = {
@@ -542,56 +525,109 @@ local Codes = {
     found = {},
 }
 
+-- Filtro estricto:
+-- 1) ProximityPrompt cuyo ActionText/ObjectText contenga codigo, code, canjear o redeem
+-- 2) StringValue con exactamente 6 dígitos
+-- 3) TextLabel (o TextBox/TextButton) con exactamente 6 dígitos
+local function isSixDigits(str)
+    return type(str) == "string" and str:match("^%d%d%d%d%d%d$") ~= nil
+end
+
+local function promptMatchesCode(prompt)
+    local text = string.lower((prompt.ObjectText or "") .. " " .. (prompt.ActionText or ""))
+    return text:find("codigo", 1, true)
+        or text:find("código", 1, true)
+        or text:find("code", 1, true)
+        or text:find("canjear", 1, true)
+        or text:find("redeem", 1, true)
+end
+
+local function getWorldPos(instance)
+    local parent = instance.Parent
+    while parent and parent ~= workspace do
+        if parent:IsA("BasePart") then
+            return string.format("(%.0f, %.0f, %.0f)", parent.Position.X, parent.Position.Y, parent.Position.Z)
+        elseif parent:IsA("Model") and parent.PrimaryPart then
+            local p = parent.PrimaryPart.Position
+            return string.format("(%.0f, %.0f, %.0f)", p.X, p.Y, p.Z)
+        end
+        parent = parent.Parent
+    end
+    return "?"
+end
+
 local function codeScan()
     local list = {}
     local seen = {}
 
     for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("TextLabel") or d:IsA("TextBox") or d:IsA("TextButton") then
-            local text = d.Text or ""
-            if text:match("^%d%d%d%d%d%d$") then
-                if not seen[text] then
-                    seen[text] = true
-                    local pos = "?"
-                    local parent = d.Parent
-                    while parent and parent ~= workspace do
-                        if parent:IsA("BasePart") then
-                            pos = string.format("(%.0f, %.0f, %.0f)", parent.Position.X, parent.Position.Y, parent.Position.Z)
-                            break
-                        end
-                        parent = parent.Parent
-                    end
-                    table.insert(list, {code = text, pos = pos, obj = d})
-                end
+        -- 1) ProximityPrompt con texto de código/canje
+        if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
+            local code = ((d.ObjectText or "") .. " " .. (d.ActionText or "")):match("%d%d%d%d%d%d")
+            if code and not seen[code] then
+                seen[code] = true
+                table.insert(list, {code = code, pos = getWorldPos(d), obj = d})
             end
-        elseif d:IsA("StringValue") then
-            local text = d.Value or ""
-            if text:match("^%d%d%d%d%d%d$") then
-                if not seen[text] then
-                    seen[text] = true
-                    table.insert(list, {code = text, pos = "?", obj = d})
-                end
+        -- 2) StringValue con 6 dígitos exactos
+        elseif d:IsA("StringValue") and isSixDigits(d.Value) then
+            if not seen[d.Value] then
+                seen[d.Value] = true
+                table.insert(list, {code = d.Value, pos = getWorldPos(d), obj = d})
             end
-        elseif d:IsA("ProximityPrompt") then
-            local full = (d.ObjectText or "") .. " " .. (d.ActionText or "")
-            if full:find("codigo", 1, true) or full:find("code", 1, true)
-                or full:find("canje", 1, true) or full:find("redeem", 1, true) then
-                local code = full:match("%d%d%d%d%d%d")
-                if code and not seen[code] then
-                    seen[code] = true
-                    local parentPart = d.Parent
-                    local pos = "?"
-                    if parentPart and parentPart:IsA("BasePart") then
-                        pos = string.format("(%.0f, %.0f, %.0f)", parentPart.Position.X, parentPart.Position.Y, parentPart.Position.Z)
-                    end
-                    table.insert(list, {code = code, pos = pos, obj = d})
-                end
+        -- 3) TextLabel / TextBox / TextButton con 6 dígitos exactos
+        elseif (d:IsA("TextLabel") or d:IsA("TextBox") or d:IsA("TextButton")) and isSixDigits(d.Text) then
+            if not seen[d.Text] then
+                seen[d.Text] = true
+                table.insert(list, {code = d.Text, pos = getWorldPos(d), obj = d})
             end
         end
     end
 
     Codes.found = list
     return list
+end
+
+-- Intenta canjear un código automáticamente
+local function tryRedeemCode(code)
+    local redeemed = false
+
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then
+        for _, d in ipairs(pg:GetDescendants()) do
+            if d:IsA("TextBox") then
+                local n = string.lower(d.Name)
+                local ph = string.lower(d.PlaceholderText or "")
+                if n:find("code") or n:find("codigo") or n:find("redeem")
+                    or n:find("canje") or ph:find("code") or ph:find("codigo")
+                    or ph:find("canje") then
+                    pcall(function()
+                        d.Text = code
+                        d:CaptureFocus()
+                        d.Text = code
+                    end)
+                    task.wait(0.15)
+                    pcall(function() d:ReleaseFocus(true) end)
+                    redeemed = true
+                    break
+                end
+            end
+        end
+    end
+
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
+            pcall(function()
+                if typeof(fireproximityprompt) == "function" then
+                    fireproximityprompt(d)
+                end
+            end)
+        end
+    end
+
+    local copy = setclipboard or toclipboard
+    if copy then pcall(copy, code) end
+
+    return redeemed
 end
 
 ----------------------------------------------------------------------
@@ -754,6 +790,26 @@ local Lang = {
         ["Tiempo de Carga"] = "Loading Time",
         ["Códigos"] = "Codes",
         ["Principal"] = "Main",
+        ["Good Mode"] = "Good Mode",
+        ["Auto Hit"] = "Auto Hit",
+        ["Rango Auto Hit"] = "Auto Hit Range",
+        ["Speed Hack"] = "Speed Hack",
+        ["Noclip"] = "Noclip",
+        ["I.S"] = "Inf Jump",
+        ["ESP"] = "ESP",
+        ["ESP Pets"] = "ESP Pets",
+        ["TP Pets"] = "TP Pets",
+        ["BUSCAR CÓDIGOS"] = "SEARCH CODES",
+        ["Pulsa BUSCAR CÓDIGOS para escanear el mapa"] = "Tap SEARCH CODES to scan the map",
+        ["Escaneando mapa..."] = "Scanning map...",
+        ["No se encontraron códigos en el mapa"] = "No codes found on the map",
+        ["%d códigos encontrados · toca uno para copiar"] = "%d codes found · tap one to copy",
+        ["✓ Código copiado: "] = "✓ Code copied: ",
+        ["🔑 CANJEAR"] = "🔑 REDEEM",
+        ["📋 COPIAR"] = "📋 COPY",
+        ["No se encontró cuadro de canje. Código copiado al portapapeles."] = "No redeem box found. Code copied to clipboard.",
+        ["Error al buscar códigos"] = "Error while searching for codes",
+        ["✓ Código canjeado: "] = "✓ Code redeemed: ",
     },
 }
 
@@ -1276,7 +1332,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES (con nueva Principal)
+-- PESTAÑAS LATERALES
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1351,7 +1407,6 @@ local function addTabButton(tab, text, x, y)
     return btn
 end
 
--- Nueva pestaña Principal arriba a la izquierda
 addTabButton("PRINCIPAL", "🏠 PRINCIPAL", 0, 0)
 addTabButton("PVP", "⚔️ PVP", 0, 52)
 addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 108)
@@ -1922,7 +1977,7 @@ local function addESPPetsRow()
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
     label.Size = UDim2.new(1, -140, 1, 0)
-    label.Text = "ESP Pets"
+    Lang.bind(function() label.Text = T("ESP Pets") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
     label.Parent = header
@@ -2019,7 +2074,7 @@ local function addESPPetsRow()
     shopToggle.BorderSizePixel = 0
     shopToggle.Position = UDim2.fromOffset(6, 98)
     shopToggle.Size = UDim2.new(1, -12, 0, 28)
-    shopToggle.Text = "○ " .. T("Solo comprables")
+    Lang.bind(function() shopToggle.Text = "○ " .. T("Solo comprables") end)
     styleText(shopToggle, 12, true, TEXT_MAIN, FONT2)
     applyCorner(shopToggle, 5)
     applyStroke(shopToggle, 1, BORDER, 0.5)
@@ -2292,7 +2347,7 @@ local function addTPPetsRow()
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
     label.Size = UDim2.new(1, -170, 1, 0)
-    label.Text = "TP Pets"
+    Lang.bind(function() label.Text = T("TP Pets") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
     label.Parent = header
@@ -2304,12 +2359,11 @@ local function addTPPetsRow()
     searchBtn.AnchorPoint = Vector2.new(1, 0.5)
     searchBtn.Position = UDim2.new(1, -10, 0.5, 0)
     searchBtn.Size = UDim2.fromOffset(96, 30)
-    searchBtn.Text = "BUSCAR"
+    Lang.bind(function() searchBtn.Text = T("BUSCAR") end)
     styleText(searchBtn, 12, true, TEXT_MAIN, FONT)
     searchBtn.Parent = header
     applyCorner(searchBtn, 7)
     applyGradient(searchBtn, RED_TOP, RED_BOT, 90)
-    Lang.bind(function() searchBtn.Text = T("BUSCAR") end)
     searchBtn.MouseEnter:Connect(function() tween(searchBtn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 90, 90)}) end)
     searchBtn.MouseLeave:Connect(function() tween(searchBtn, 0.12, {BackgroundColor3 = RED_TOP}) end)
 
@@ -2577,7 +2631,7 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS UI (NUEVO EN ADMIN)
+-- CÓDIGOS UI (con botón canjear automático)
 ----------------------------------------------------------------------
 
 local function addCodesRow()
@@ -2601,8 +2655,8 @@ local function addCodesRow()
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
-    label.Size = UDim2.new(1, -130, 1, 0)
-    label.Text = "Códigos"
+    label.Size = UDim2.new(1, -140, 1, 0)
+    Lang.bind(function() label.Text = T("Códigos") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
     label.Parent = header
@@ -2613,9 +2667,9 @@ local function addCodesRow()
     scanBtn.BorderSizePixel = 0
     scanBtn.AnchorPoint = Vector2.new(1, 0.5)
     scanBtn.Position = UDim2.new(1, -10, 0.5, 0)
-    scanBtn.Size = UDim2.fromOffset(110, 30)
-    scanBtn.Text = "BUSCAR CÓDIGOS"
-    styleText(scanBtn, 11, true, TEXT_MAIN, FONT)
+    scanBtn.Size = UDim2.fromOffset(130, 30)
+    Lang.bind(function() scanBtn.Text = T("BUSCAR CÓDIGOS") end)
+    styleText(scanBtn, 10, true, TEXT_MAIN, FONT)
     scanBtn.Parent = header
     applyCorner(scanBtn, 7)
     applyGradient(scanBtn, RED_TOP, RED_BOT, 90)
@@ -2627,7 +2681,7 @@ local function addCodesRow()
     status.Size = UDim2.new(1, 0, 0, 22)
     status.LayoutOrder = 2
     status.TextWrapped = true
-    status.Text = "Pulsa BUSCAR CÓDIGOS para escanear el mapa"
+    Lang.bind(function() status.Text = T("Pulsa BUSCAR CÓDIGOS para escanear el mapa") end)
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = box
 
@@ -2650,26 +2704,20 @@ local function addCodesRow()
         end
     end
 
-    local function copyCode(code)
-        local copy = setclipboard or toclipboard
-        if copy then pcall(copy, code) end
-        status.Text = "✓ Código copiado: " .. code
-    end
-
     local function renderCodes(listData)
         clearList()
         if #listData == 0 then
-            status.Text = "No se encontraron códigos en el mapa"
+            status.Text = T("No se encontraron códigos en el mapa")
             return
         end
-        status.Text = string.format("%d códigos encontrados · toca uno para copiar", #listData)
+        status.Text = string.format(T("%d códigos encontrados · toca uno para copiar"), #listData)
 
         for i, item in ipairs(listData) do
             local btn = Instance.new("TextButton")
             btn.AutoButtonColor = false
             btn.BackgroundColor3 = BG_ROW
             btn.BorderSizePixel = 0
-            btn.Size = UDim2.new(1, 0, 0, 48)
+            btn.Size = UDim2.new(1, 0, 0, 68)
             btn.Text = ""
             btn.LayoutOrder = i
             btn.Parent = list
@@ -2681,7 +2729,7 @@ local function addCodesRow()
             local codeLbl = Instance.new("TextLabel")
             codeLbl.BackgroundTransparency = 1
             codeLbl.Position = UDim2.fromOffset(10, 4)
-            codeLbl.Size = UDim2.new(1, -20, 0, 22)
+            codeLbl.Size = UDim2.new(1, -160, 0, 22)
             codeLbl.TextXAlignment = Enum.TextXAlignment.Left
             codeLbl.Text = "🔑 " .. item.code
             styleText(codeLbl, 15, true, RED_TOP, FONT)
@@ -2690,24 +2738,61 @@ local function addCodesRow()
             local posLbl = Instance.new("TextLabel")
             posLbl.BackgroundTransparency = 1
             posLbl.Position = UDim2.fromOffset(10, 26)
-            posLbl.Size = UDim2.new(1, -20, 0, 16)
+            posLbl.Size = UDim2.new(1, -160, 0, 16)
             posLbl.TextXAlignment = Enum.TextXAlignment.Left
             posLbl.Text = "Pos: " .. tostring(item.pos)
             styleText(posLbl, 11, true, TEXT_SUB, FONT2)
             posLbl.Parent = btn
 
-            btn.Activated:Connect(function()
-                copyCode(item.code)
+            local copyBtn = Instance.new("TextButton")
+            copyBtn.AutoButtonColor = false
+            copyBtn.BackgroundColor3 = Color3.fromRGB(80, 170, 75)
+            copyBtn.BorderSizePixel = 0
+            copyBtn.AnchorPoint = Vector2.new(1, 0.5)
+            copyBtn.Position = UDim2.new(1, -8, 0.5, -12)
+            copyBtn.Size = UDim2.fromOffset(80, 24)
+            Lang.bind(function() copyBtn.Text = T("📋 COPIAR") end)
+            styleText(copyBtn, 10, true, TEXT_MAIN, FONT)
+            copyBtn.Parent = btn
+            applyCorner(copyBtn, 5)
+            applyStroke(copyBtn, 1, BORDER, 0.5)
+
+            local redeemBtn = Instance.new("TextButton")
+            redeemBtn.AutoButtonColor = false
+            redeemBtn.BackgroundColor3 = RED_TOP
+            redeemBtn.BorderSizePixel = 0
+            redeemBtn.AnchorPoint = Vector2.new(1, 0.5)
+            redeemBtn.Position = UDim2.new(1, -8, 0.5, 14)
+            redeemBtn.Size = UDim2.fromOffset(80, 24)
+            Lang.bind(function() redeemBtn.Text = T("🔑 CANJEAR") end)
+            styleText(redeemBtn, 10, true, TEXT_MAIN, FONT)
+            redeemBtn.Parent = btn
+            applyCorner(redeemBtn, 5)
+            applyStroke(redeemBtn, 1, BORDER, 0.5)
+
+            copyBtn.Activated:Connect(function()
+                local copy = setclipboard or toclipboard
+                if copy then pcall(copy, item.code) end
+                status.Text = T("✓ Código copiado: ") .. item.code
+            end)
+
+            redeemBtn.Activated:Connect(function()
+                local ok, redeemed = pcall(tryRedeemCode, item.code)
+                if ok and redeemed then
+                    status.Text = T("✓ Código canjeado: ") .. item.code
+                else
+                    status.Text = T("No se encontró cuadro de canje. Código copiado al portapapeles.")
+                end
             end)
         end
     end
 
     scanBtn.Activated:Connect(function()
-        status.Text = "Escaneando mapa..."
+        status.Text = T("Escaneando mapa...")
         task.wait()
         local ok, result = pcall(codeScan)
         if not ok then
-            status.Text = "Error al buscar códigos"
+            status.Text = T("Error al buscar códigos")
             warn("[FortalezaHub] Error en codeScan: " .. tostring(result))
             return
         end
@@ -2837,7 +2922,9 @@ local function addLanguageRow()
     local expanded = false
     expandBtn.Activated:Connect(function()
         expanded = not expanded
-        for _, option in pairs(options) do option.button.Visible = expanded end
+        for _, option in pairs(options) do
+            option.button.Visible = expanded
+        end
         expandBtn.Text = expanded and "▲" or "▼"
         tween(row, 0.22, {Size = UDim2.new(1, -10, 0, expanded and expandedHeight or 46)})
     end)
@@ -2875,7 +2962,7 @@ local function addSpeedHackRowWithTimer()
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
     label.Size = UDim2.new(1, -100, 1, 0)
-    label.Text = "Speed Hack"
+    Lang.bind(function() label.Text = T("Speed Hack") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
     label.Parent = header
@@ -3242,10 +3329,8 @@ end
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
--- Principal (placeholder)
 addPlaceholder("PRINCIPAL", "🏠 PRINCIPAL")
 
--- PVP
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
     State.goodOn = on
     if on then Good.start() else Good.stop() end
@@ -3258,7 +3343,6 @@ addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 9999, Au
     AutoHit.range = v
 end)
 
--- Utilidad
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     State.noclipOn = on
     if on then Noclip.start() else Noclip.stop() end
@@ -3291,20 +3375,15 @@ addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on
 end)
 addESPPetsRow()
 
--- Admin
 addTPPetsRow()
 addCodesRow()
 
--- VIP
 addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer", function(on)
     State.fastLoadOn = on
     if on then FastLoad.start() else FastLoad.stop() end
 end)
 
--- Config
 addLanguageRow()
-
--- Discord
 addDiscordRow()
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
