@@ -1,9 +1,10 @@
 --[[
-    FORTALEZA HUB | V4.3
+    FORTALEZA HUB | V4.4
     Para Delta Executor (Android) - Luau
-    - Coordenadas funcionales (HUD + fila en vivo)
-    - Principal estilo dashboard futurista (sesión + novedades)
-    - Idioma corregido (sub-idiomas siempre visibles)
+    - Dashboard tecnológico + ejecutor detectado + sesión ampliada + novedades expandibles
+    - Buscadores en ESP Pets y TP Pets
+    - Códigos a cualquier distancia (workspace + ReplicatedStorage)
+    - Nueva pestaña TP's
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -13,7 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "4.3"
+local VERSION = "4.4"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -21,6 +22,22 @@ do
         pcall(env.FortalezaHubCleanup)
     end
 end
+
+-- Detectar ejecutor
+local EXECUTOR = "Desconocido"
+pcall(function()
+    if type(identifyexecutor) == "function" then
+        local ok, name = pcall(identifyexecutor)
+        if ok and type(name) == "string" and #name > 0 then
+            EXECUTOR = name
+        end
+    elseif type(getexecutorname) == "function" then
+        local ok, name = pcall(getexecutorname)
+        if ok and type(name) == "string" and #name > 0 then
+            EXECUTOR = name
+        end
+    end
+end)
 
 local connections = {}
 local function track(conn)
@@ -519,7 +536,7 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS
+-- CÓDIGOS (workspace + ReplicatedStorage, sin límite de distancia)
 ----------------------------------------------------------------------
 
 local Codes = {found = {}}
@@ -551,11 +568,11 @@ local function getWorldPos(instance)
     return "?"
 end
 
-local function codeScan()
-    local list = {}
-    local seen = {}
-
-    for _, d in ipairs(workspace:GetDescendants()) do
+local function scanContainer(root, list, seen)
+    if not root then return end
+    local ok, descendants = pcall(function() return root:GetDescendants() end)
+    if not ok then return end
+    for _, d in ipairs(descendants) do
         if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
             local code = ((d.ObjectText or "") .. " " .. (d.ActionText or "")):match("%d%d%d%d%d%d")
             if code and not seen[code] then
@@ -574,7 +591,14 @@ local function codeScan()
             end
         end
     end
+end
 
+local function codeScan()
+    local list = {}
+    local seen = {}
+    scanContainer(workspace, list, seen)
+    pcall(function() scanContainer(game:GetService("ReplicatedStorage"), list, seen) end)
+    pcall(function() scanContainer(game:GetService("ServerStorage"), list, seen) end)
     Codes.found = list
     return list
 end
@@ -622,7 +646,7 @@ local function tryRedeemCode(code)
 end
 
 ----------------------------------------------------------------------
--- COORDENADAS (CORREGIDO)
+-- COORDENADAS
 ----------------------------------------------------------------------
 
 local Coords = {
@@ -736,6 +760,7 @@ local TAB_COLORS = {
     ADMIN = {top = Color3.fromRGB(255, 60, 60), bot = Color3.fromRGB(120, 0, 0)},
     VIP = {top = Color3.fromRGB(255, 220, 90), bot = Color3.fromRGB(170, 110, 0)},
     CONFIG = {top = Color3.fromRGB(90, 160, 255), bot = Color3.fromRGB(20, 70, 160)},
+    TPS = {top = Color3.fromRGB(255, 130, 200), bot = Color3.fromRGB(140, 20, 90)},
 }
 
 local function tween(obj, time, props, style)
@@ -864,6 +889,7 @@ local Lang = {
         ["Códigos"] = "Codes",
         ["Principal"] = "Main",
         ["Farmeo"] = "Farming",
+        ["TP's"] = "TP's",
         ["Good Mode"] = "Good Mode",
         ["Auto Hit"] = "Auto Hit",
         ["Rango Auto Hit"] = "Auto Hit Range",
@@ -894,14 +920,12 @@ local Lang = {
         ["Velocidad actual"] = "Current speed",
         ["Posición"] = "Position",
         ["Servidor"] = "Server",
+        ["Mundo"] = "Place",
         ["Novedades"] = "What's new",
         ["Rejoin"] = "Rejoin",
-        ["Server Hop"] = "Server Hop",
-        ["Copiar Job ID"] = "Copy Job ID",
-        ["Copiar invitación"] = "Copy invite",
-        ["Unload Hub"] = "Unload Hub",
-        ["Chill Hub"] = "Chill Hub",
         ["Discord"] = "Discord",
+        ["Buscar mascota..."] = "Search pet...",
+        ["Ninguna mascota coincide con la búsqueda"] = "No pets match search",
     },
 }
 
@@ -1424,7 +1448,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES
+-- PESTAÑAS LATERALES (emoji a la izquierda, texto a la derecha)
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1432,7 +1456,7 @@ local function selectTab(tab)
     refresh()
 end
 
-local function addTabButton(tab, text, x, y)
+local function addTabButton(tab, emoji, text, x, y)
     local col = TAB_COLORS[tab] or TAB_COLORS.PRINCIPAL
 
     local btn = Instance.new("TextButton")
@@ -1458,12 +1482,23 @@ local function addTabButton(tab, text, x, y)
     bar.Parent = btn
     applyCorner(bar, 2)
 
+    -- Emoji a la izquierda (NO se superpone)
+    local iconLbl = Instance.new("TextLabel")
+    iconLbl.BackgroundTransparency = 1
+    iconLbl.Position = UDim2.fromOffset(6, 0)
+    iconLbl.Size = UDim2.fromOffset(24, 46)
+    iconLbl.Text = emoji
+    styleText(iconLbl, 16, false, TEXT_MAIN, FONT)
+    iconLbl.Parent = btn
+
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
-    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.Position = UDim2.fromOffset(30, 0)
+    lbl.Size = UDim2.new(1, -32, 1, 0)
     lbl.Text = text
     lbl.TextWrapped = true
-    styleText(lbl, 18, true, TEXT_MAIN, FONT)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(lbl, 12, true, TEXT_MAIN, FONT)
     lbl.Parent = btn
     Lang.bind(function() lbl.Text = T(text) end)
 
@@ -1499,14 +1534,15 @@ local function addTabButton(tab, text, x, y)
     return btn
 end
 
-addTabButton("PRINCIPAL", "🏠 PRINCIPAL", 0, -12)
-addTabButton("FARMEO", "🌾 FARMEO", 0, 40)
-addTabButton("PVP", "⚔️ PVP", 0, 92)
-addTabButton("UTILIDAD", "🛠️ UTILIDAD", 0, 144)
-addTabButton("DISCORD", "💬 DISCORD", 452, -12)
-addTabButton("ADMIN", "🔥 ADMIN", 452, 40)
-addTabButton("VIP", "👑 VIP", 452, 92)
-addTabButton("CONFIG", "⚙️ CONFIG", 452, 144)
+addTabButton("PRINCIPAL", "🏠", "PRINCIPAL", 0, -12)
+addTabButton("FARMEO", "🌾", "FARMEO", 0, 40)
+addTabButton("PVP", "⚔️", "PVP", 0, 92)
+addTabButton("UTILIDAD", "🛠️", "UTILIDAD", 0, 144)
+addTabButton("DISCORD", "💬", "DISCORD", 452, -12)
+addTabButton("ADMIN", "🔥", "ADMIN", 452, 40)
+addTabButton("VIP", "👑", "VIP", 452, 92)
+addTabButton("CONFIG", "⚙️", "CONFIG", 452, 144)
+addTabButton("TPS", "🌀", "TP's", 452, 196)
 
 ----------------------------------------------------------------------
 -- ESP JUGADORES
@@ -1657,6 +1693,7 @@ local ESPPets = {
     acc = 0,
     scanAcc = 0,
     onlyShop = false,
+    searchQuery = "",
     filters = {
         ["comun"] = true, ["poco comun"] = true, ["rara"] = true,
         ["epica"] = true, ["legendaria"] = true, ["mitica"] = true,
@@ -1939,6 +1976,10 @@ end
 
 local function espPetsIsAllowed(model)
     if ESPPets.onlyShop and not tpIsShopPet(model) then return false end
+    local q = ESPPets.searchQuery
+    if q ~= "" and not string.lower(model.Name):find(q, 1, true) then
+        return false
+    end
     local rarity = espPetsGetRarity(model)
     if rarity then return ESPPets.filters[rarity] == true end
     for _, info in ipairs(rarityNames) do
@@ -2052,7 +2093,7 @@ function ESPPets.stop()
 end
 
 ----------------------------------------------------------------------
--- SELECTOR ESP PETS
+-- SELECTOR ESP PETS (con buscador)
 ----------------------------------------------------------------------
 
 local function addESPPetsRow()
@@ -2121,6 +2162,31 @@ local function addESPPetsRow()
     applyCorner(filterPanel, 8)
     applyStroke(filterPanel, 1, BORDER, 0.5)
 
+    -- Buscador
+    local searchBox = Instance.new("TextBox")
+    searchBox.BackgroundColor3 = BG_INPUT
+    searchBox.BorderSizePixel = 0
+    searchBox.Position = UDim2.fromOffset(6, 6)
+    searchBox.Size = UDim2.new(1, -12, 0, 22)
+    searchBox.Font = FONT2
+    searchBox.TextSize = 11
+    searchBox.TextColor3 = TEXT_MAIN
+    searchBox.PlaceholderColor3 = TEXT_SUB
+    Lang.bind(function() searchBox.PlaceholderText = T("Buscar mascota...") end)
+    searchBox.Text = ""
+    searchBox.ClearTextOnFocus = false
+    searchBox.Parent = filterPanel
+    applyCorner(searchBox, 4)
+    applyStroke(searchBox, 1, BORDER, 0.5)
+
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        ESPPets.searchQuery = string.lower(searchBox.Text)
+        if State.espPetsOn then
+            pcall(espPetsScan)
+            pcall(espPetsUpdate)
+        end
+    end)
+
     local filterButtons = {}
     local function renderFilter(info)
         local data = filterButtons[info.key]
@@ -2140,7 +2206,7 @@ local function addESPPetsRow()
         button.AutoButtonColor = false
         button.BackgroundColor3 = WHITE
         button.BorderSizePixel = 0
-        button.Position = UDim2.fromOffset(6 + col * 145, 6 + line * 22)
+        button.Position = UDim2.fromOffset(6 + col * 145, 34 + line * 22)
         button.Size = UDim2.fromOffset(137, 20)
         button.Text = ""
         button.TextWrapped = true
@@ -2165,7 +2231,7 @@ local function addESPPetsRow()
     shopToggle.AutoButtonColor = false
     shopToggle.BackgroundColor3 = WHITE
     shopToggle.BorderSizePixel = 0
-    shopToggle.Position = UDim2.fromOffset(6, 98)
+    shopToggle.Position = UDim2.fromOffset(6, 126)
     shopToggle.Size = UDim2.new(1, -12, 0, 28)
     Lang.bind(function() shopToggle.Text = "○ " .. T("Solo comprables") end)
     styleText(shopToggle, 12, true, TEXT_MAIN, FONT2)
@@ -2195,8 +2261,8 @@ local function addESPPetsRow()
         if expanded then
             filterPanel.Visible = true
             filterPanel.Size = UDim2.new(1, -16, 0, 0)
-            tween(filterPanel, 0.22, {Size = UDim2.new(1, -16, 0, 134)})
-            tween(row, 0.22, {Size = UDim2.new(1, -10, 0, 46 + 8 + 134 + 6)})
+            tween(filterPanel, 0.22, {Size = UDim2.new(1, -16, 0, 160)})
+            tween(row, 0.22, {Size = UDim2.new(1, -10, 0, 46 + 8 + 160 + 6)})
         else
             tween(filterPanel, 0.2, {Size = UDim2.new(1, -16, 0, 0)})
             local tw = tween(row, 0.22, {Size = UDim2.new(1, -10, 0, 46)})
@@ -2226,7 +2292,7 @@ local function addESPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- TP PETS UI
+-- TP PETS UI (con buscador)
 ----------------------------------------------------------------------
 
 local TP_VARIANTS = {
@@ -2346,8 +2412,13 @@ local TPVariantFilters = {
     normal = true, oro = true, diamante = true,
 }
 
+local TPSearchQuery = ""
+
 local function tpPasses(e)
     if not TPVariantFilters[e.variant] then return false end
+    if TPSearchQuery ~= "" and not string.lower(e.name):find(TPSearchQuery, 1, true) then
+        return false
+    end
     if e.rarityKey then return TPFilters[e.rarityKey] == true end
     for _, info in ipairs(rarityNames) do
         if not TPFilters[info.key] then return false end
@@ -2484,6 +2555,35 @@ local function addTPPetsRow()
     applyCorner(filterPanel, 8)
     applyStroke(filterPanel, 1, BORDER, 0.5)
 
+    -- Buscador TP Pets (fuera del panel de filtros, siempre visible)
+    local searchFrame = Instance.new("Frame")
+    searchFrame.Size = UDim2.new(1, 0, 0, 32)
+    searchFrame.BackgroundColor3 = Color3.fromRGB(28, 26, 38)
+    searchFrame.BorderSizePixel = 0
+    searchFrame.LayoutOrder = 3
+    searchFrame.Parent = box
+    applyCorner(searchFrame, 6)
+    applyStroke(searchFrame, 1, BORDER, 0.5)
+
+    local searchInput = Instance.new("TextBox")
+    searchInput.BackgroundTransparency = 1
+    searchInput.Position = UDim2.fromOffset(8, 4)
+    searchInput.Size = UDim2.new(1, -16, 1, -8)
+    searchInput.Font = FONT2
+    searchInput.TextSize = 12
+    searchInput.TextColor3 = TEXT_MAIN
+    searchInput.PlaceholderColor3 = TEXT_SUB
+    Lang.bind(function() searchInput.PlaceholderText = T("Buscar mascota...") end)
+    searchInput.Text = ""
+    searchInput.ClearTextOnFocus = false
+    searchInput.TextXAlignment = Enum.TextXAlignment.Left
+    searchInput.Parent = searchFrame
+
+    searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+        TPSearchQuery = string.lower(searchInput.Text)
+        render()
+    end)
+
     local filterButtons = {}
     local function renderFilter(info)
         local data = filterButtons[info.key]
@@ -2569,7 +2669,7 @@ local function addTPPetsRow()
     statusBar.Size = UDim2.new(1, 0, 0, 30)
     statusBar.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
     statusBar.BorderSizePixel = 0
-    statusBar.LayoutOrder = 3
+    statusBar.LayoutOrder = 4
     statusBar.Parent = box
     applyCorner(statusBar, 8)
     applyStroke(statusBar, 1, BORDER, 0.5)
@@ -2614,7 +2714,7 @@ local function addTPPetsRow()
     list.BorderSizePixel = 0
     list.Size = UDim2.new(1, 0, 0, 0)
     list.AutomaticSize = Enum.AutomaticSize.Y
-    list.LayoutOrder = 4
+    list.LayoutOrder = 5
     list.Parent = box
 
     local listLayoutInner = Instance.new("UIListLayout")
@@ -2667,6 +2767,10 @@ local function addTPPetsRow()
             return
         end
         if #shown == 0 then
+            if TPSearchQuery ~= "" then
+                setStatus(function() return T("Ninguna mascota coincide con la búsqueda") end)
+                return
+            end
             local total = #lastList
             setStatus(function()
                 return string.format(T("Ninguna mascota con esos filtros (hay %d en total)"), total)
@@ -2962,7 +3066,7 @@ local function addDiscordRow()
 end
 
 ----------------------------------------------------------------------
--- IDIOMA ROW (CORREGIDO)
+-- IDIOMA ROW
 ----------------------------------------------------------------------
 
 local function addLanguageRow()
@@ -3497,13 +3601,12 @@ local function addCoordsRow()
 end
 
 ----------------------------------------------------------------------
--- PRINCIPAL (DASHBOARD FUTURISTA)
+-- PRINCIPAL (DASHBOARD TECNOLÓGICO)
 ----------------------------------------------------------------------
 
 local function addPrincipalDashboard()
     local startTime = os.clock()
 
-    -- Contenedor principal
     local container = Instance.new("Frame")
     container.Name = "Dashboard"
     container.BackgroundTransparency = 1
@@ -3519,76 +3622,122 @@ local function addPrincipalDashboard()
 
     -- === CABECERA ===
     local headerRow = Instance.new("Frame")
-    headerRow.Size = UDim2.new(1, 0, 0, 44)
+    headerRow.Size = UDim2.new(1, 0, 0, 40)
     headerRow.BackgroundTransparency = 1
     headerRow.LayoutOrder = 1
     headerRow.Parent = container
 
     local dashTitle = Instance.new("TextLabel")
     dashTitle.BackgroundTransparency = 1
-    dashTitle.Position = UDim2.fromOffset(4, 0)
-    dashTitle.Size = UDim2.new(1, -8, 1, 0)
+    dashTitle.Position = UDim2.fromOffset(4, 4)
+    dashTitle.Size = UDim2.new(1, -110, 0, 28)
     dashTitle.TextXAlignment = Enum.TextXAlignment.Left
     Lang.bind(function() dashTitle.Text = T("Dashboard") end)
-    styleText(dashTitle, 24, false, TEXT_MAIN, FONT)
+    styleText(dashTitle, 22, false, TEXT_MAIN, FONT)
     dashTitle.Parent = headerRow
+
+    local statusChip = Instance.new("Frame")
+    statusChip.AnchorPoint = Vector2.new(1, 0.5)
+    statusChip.Position = UDim2.new(1, -4, 0.5, 0)
+    statusChip.Size = UDim2.fromOffset(96, 22)
+    statusChip.BackgroundColor3 = Color3.fromRGB(40, 20, 22)
+    statusChip.BorderSizePixel = 0
+    statusChip.Parent = headerRow
+    applyCorner(statusChip, 11)
+    applyStroke(statusChip, 1, RED_BOT, 0.4)
+
+    local chipDot = Instance.new("Frame")
+    chipDot.AnchorPoint = Vector2.new(0, 0.5)
+    chipDot.Position = UDim2.fromOffset(8, 0.5)
+    chipDot.Size = UDim2.fromOffset(6, 6)
+    chipDot.BackgroundColor3 = GREEN_TOP
+    chipDot.BorderSizePixel = 0
+    chipDot.Parent = statusChip
+    applyCorner(chipDot, 3)
+
+    local chipLbl = Instance.new("TextLabel")
+    chipLbl.BackgroundTransparency = 1
+    chipLbl.Position = UDim2.fromOffset(18, 0)
+    chipLbl.Size = UDim2.new(1, -22, 1, 0)
+    chipLbl.TextXAlignment = Enum.TextXAlignment.Left
+    chipLbl.Text = "ACTIVO"
+    styleText(chipLbl, 10, true, GREEN_TOP, FONT)
+    chipLbl.Parent = statusChip
+
+    task.spawn(function()
+        while gui.Parent and container.Parent do
+            tween(chipDot, 0.6, {BackgroundTransparency = 0.6})
+            task.wait(0.6)
+            if not gui.Parent or not container.Parent then break end
+            tween(chipDot, 0.6, {BackgroundTransparency = 0})
+            task.wait(0.6)
+        end
+    end)
 
     -- === WELCOME CARD ===
     local welcome = Instance.new("Frame")
-    welcome.Size = UDim2.new(1, 0, 0, 84)
-    welcome.BackgroundColor3 = Color3.fromRGB(26, 22, 38)
+    welcome.Size = UDim2.new(1, 0, 0, 88)
+    welcome.BackgroundColor3 = Color3.fromRGB(24, 20, 36)
     welcome.BorderSizePixel = 0
     welcome.LayoutOrder = 2
     welcome.Parent = container
     applyCorner(welcome, 10)
     applyStroke(welcome, 1, Color3.fromRGB(90, 80, 140), 0.4)
-    applyGradient(welcome, Color3.fromRGB(40, 30, 65), Color3.fromRGB(20, 18, 30), 90)
+    applyGradient(welcome, Color3.fromRGB(40, 25, 60), Color3.fromRGB(20, 18, 30), 90)
+
+    -- Línea brillante superior
+    local glowLine = Instance.new("Frame")
+    glowLine.Size = UDim2.new(0.5, 0, 0, 1)
+    glowLine.Position = UDim2.new(0.25, 0, 0, 0)
+    glowLine.BackgroundColor3 = Color3.fromRGB(140, 120, 220)
+    glowLine.BackgroundTransparency = 0.3
+    glowLine.BorderSizePixel = 0
+    glowLine.Parent = welcome
 
     local avatar = Instance.new("Frame")
-    avatar.Position = UDim2.fromOffset(14, 14)
+    avatar.Position = UDim2.fromOffset(14, 16)
     avatar.Size = UDim2.fromOffset(56, 56)
     avatar.BackgroundColor3 = Color3.fromRGB(60, 50, 95)
     avatar.BorderSizePixel = 0
     avatar.Parent = welcome
-    applyCorner(avatar, 10)
-    applyStroke(avatar, 2, Color3.fromRGB(140, 120, 220), 0.3)
+    applyCorner(avatar, 28)
+    applyStroke(avatar, 2, Color3.fromRGB(160, 140, 240), 0.3)
 
     local avatarFace = Instance.new("TextLabel")
     avatarFace.BackgroundTransparency = 1
     avatarFace.Size = UDim2.fromScale(1, 1)
     avatarFace.Text = "🙂"
-    styleText(avatarFace, 30, true, TEXT_MAIN)
+    styleText(avatarFace, 28, true, TEXT_MAIN)
     avatarFace.Parent = avatar
 
     local welcomeTxt = Instance.new("TextLabel")
     welcomeTxt.BackgroundTransparency = 1
-    welcomeTxt.Position = UDim2.fromOffset(84, 10)
-    welcomeTxt.Size = UDim2.new(1, -96, 0, 16)
+    welcomeTxt.Position = UDim2.fromOffset(84, 12)
+    welcomeTxt.Size = UDim2.new(1, -96, 0, 14)
     welcomeTxt.TextXAlignment = Enum.TextXAlignment.Left
-    welcomeTxt.Text = "Bienvenido de nuevo"
-    styleText(welcomeTxt, 11, false, Color3.fromRGB(180, 175, 200), FONT2)
+    Lang.bind(function() welcomeTxt.Text = T("Bienvenido de nuevo") end)
+    styleText(welcomeTxt, 10, false, Color3.fromRGB(180, 175, 200), FONT2)
     welcomeTxt.Parent = welcome
 
     local userName = Instance.new("TextLabel")
     userName.BackgroundTransparency = 1
     userName.Position = UDim2.fromOffset(84, 26)
-    userName.Size = UDim2.new(1, -96, 0, 24)
+    userName.Size = UDim2.new(1, -96, 0, 26)
     userName.TextXAlignment = Enum.TextXAlignment.Left
     userName.Text = LocalPlayer.DisplayName
-    styleText(userName, 18, false, TEXT_MAIN, FONT)
+    styleText(userName, 19, false, TEXT_MAIN, FONT)
     userName.Parent = welcome
 
-    -- Badges
     local badges = Instance.new("Frame")
     badges.BackgroundTransparency = 1
-    badges.Position = UDim2.fromOffset(84, 54)
+    badges.Position = UDim2.fromOffset(84, 56)
     badges.Size = UDim2.new(1, -96, 0, 18)
     badges.Parent = welcome
 
-    local function makeBadge(text, color, x)
+    local function makeBadge(text, color, x, width)
         local b = Instance.new("Frame")
         b.Position = UDim2.fromOffset(x, 0)
-        b.Size = UDim2.fromOffset(80, 16)
+        b.Size = UDim2.fromOffset(width or 80, 18)
         b.BackgroundColor3 = color
         b.BorderSizePixel = 0
         b.Parent = badges
@@ -3601,14 +3750,14 @@ local function addPrincipalDashboard()
         l.Parent = b
         return b
     end
-    makeBadge("Fortaleza Hub", Color3.fromRGB(80, 60, 140), 0)
-    makeBadge("Real", Color3.fromRGB(60, 60, 75), 86)
-    makeBadge("v" .. VERSION, Color3.fromRGB(40, 100, 60), 172)
+    makeBadge("Fortaleza Hub", Color3.fromRGB(80, 60, 140), 0, 82)
+    makeBadge(EXECUTOR, Color3.fromRGB(40, 100, 60), 86, math.max(60, #EXECUTOR * 8 + 16))
+    makeBadge("v" .. VERSION, Color3.fromRGB(120, 60, 40), 86 + math.max(60, #EXECUTOR * 8 + 16) + 4, 40)
 
     -- === DISCORD CARD ===
     local discordCard = Instance.new("Frame")
-    discordCard.Size = UDim2.new(1, 0, 0, 64)
-    discordCard.BackgroundColor3 = Color3.fromRGB(26, 22, 38)
+    discordCard.Size = UDim2.new(1, 0, 0, 60)
+    discordCard.BackgroundColor3 = Color3.fromRGB(24, 20, 36)
     discordCard.BorderSizePixel = 0
     discordCard.LayoutOrder = 3
     discordCard.Parent = container
@@ -3647,9 +3796,9 @@ local function addPrincipalDashboard()
     copyInviteBtn.BorderSizePixel = 0
     copyInviteBtn.AnchorPoint = Vector2.new(1, 0.5)
     copyInviteBtn.Position = UDim2.new(1, -10, 0.5, 0)
-    copyInviteBtn.Size = UDim2.fromOffset(96, 28)
+    copyInviteBtn.Size = UDim2.fromOffset(96, 26)
     Lang.bind(function() copyInviteBtn.Text = T("Copiar invitación") end)
-    styleText(copyInviteBtn, 10, true, TEXT_MAIN, FONT)
+    styleText(copyInviteBtn, 9, true, TEXT_MAIN, FONT)
     copyInviteBtn.Parent = discordCard
     applyCorner(copyInviteBtn, 6)
 
@@ -3664,7 +3813,7 @@ local function addPrincipalDashboard()
 
     -- === QUICK ACTIONS ===
     local quickRow = Instance.new("Frame")
-    quickRow.Size = UDim2.new(1, 0, 0, 46)
+    quickRow.Size = UDim2.new(1, 0, 0, 44)
     quickRow.BackgroundTransparency = 1
     quickRow.LayoutOrder = 4
     quickRow.Parent = container
@@ -3678,57 +3827,47 @@ local function addPrincipalDashboard()
     local function makeQuickBtn(text, width, onClick)
         local btn = Instance.new("TextButton")
         btn.AutoButtonColor = false
-        btn.BackgroundColor3 = Color3.fromRGB(32, 28, 46)
+        btn.BackgroundColor3 = Color3.fromRGB(30, 26, 44)
         btn.BorderSizePixel = 0
-        btn.Size = UDim2.fromOffset(width, 46)
+        btn.Size = UDim2.fromOffset(width, 44)
         btn.Text = text
         styleText(btn, 11, true, TEXT_MAIN, FONT2)
         btn.Parent = quickRow
         applyCorner(btn, 8)
         applyStroke(btn, 1, BORDER, 0.4)
         btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(45, 40, 65)}) end)
-        btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(32, 28, 46)}) end)
+        btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(30, 26, 44)}) end)
         btn.Activated:Connect(onClick)
         return btn
     end
 
-    makeQuickBtn("🔄 Rejoin", 76, function()
+    makeQuickBtn("🔄 " .. T("Rejoin"), 96, function()
         local ts = game:GetService("TeleportService")
         pcall(function() ts:Teleport(game.PlaceId, LocalPlayer) end)
-    end)
-    makeQuickBtn("🌐 Server Hop", 96, function()
-        local ts = game:GetService("TeleportService")
-        local hs = game:GetService("HttpService")
-        pcall(function()
-            local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
-            local resp = hs:GetAsync(url)
-            local data = hs:JSONDecode(resp)
-            for _, s in ipairs(data.data) do
-                if s.id ~= game.JobId and s.playing < s.maxPlayers then
-                    ts:TeleportToPlaceInstance(game.PlaceId, s.id, LocalPlayer)
-                    break
-                end
-            end
-        end)
-    end)
-    makeQuickBtn("📋 Job ID", 76, function()
-        local copy = setclipboard or toclipboard
-        if copy then pcall(copy, game.JobId) end
     end)
 
     -- === SESSION PANEL ===
     local session = Instance.new("Frame")
-    session.Size = UDim2.new(1, 0, 0, 150)
-    session.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
+    session.Size = UDim2.new(1, 0, 0, 200)
+    session.BackgroundColor3 = Color3.fromRGB(18, 16, 26)
     session.BorderSizePixel = 0
     session.LayoutOrder = 5
     session.Parent = container
     applyCorner(session, 10)
     applyStroke(session, 1, BORDER, 0.4)
+    applyGradient(session, Color3.fromRGB(26, 22, 38), Color3.fromRGB(16, 14, 22), 90)
+
+    local sessionGlow = Instance.new("Frame")
+    sessionGlow.Size = UDim2.new(0.5, 0, 0, 1)
+    sessionGlow.Position = UDim2.new(0.25, 0, 0, 0)
+    sessionGlow.BackgroundColor3 = RED_TOP
+    sessionGlow.BackgroundTransparency = 0.3
+    sessionGlow.BorderSizePixel = 0
+    sessionGlow.Parent = session
 
     local sessionTitle = Instance.new("TextLabel")
     sessionTitle.BackgroundTransparency = 1
-    sessionTitle.Position = UDim2.fromOffset(10, 6)
+    sessionTitle.Position = UDim2.fromOffset(10, 8)
     sessionTitle.Size = UDim2.new(1, -20, 0, 18)
     sessionTitle.TextXAlignment = Enum.TextXAlignment.Left
     Lang.bind(function() sessionTitle.Text = "◷ " .. T("Sesión") end)
@@ -3737,19 +3876,19 @@ local function addPrincipalDashboard()
 
     local grid = Instance.new("Frame")
     grid.BackgroundTransparency = 1
-    grid.Position = UDim2.fromOffset(8, 30)
-    grid.Size = UDim2.new(1, -16, 0, 112)
+    grid.Position = UDim2.fromOffset(8, 32)
+    grid.Size = UDim2.new(1, -16, 0, 160)
     grid.Parent = session
 
     local gridLayout = Instance.new("UIGridLayout")
-    gridLayout.CellSize = UDim2.new(0.33, -4, 0, 50)
+    gridLayout.CellSize = UDim2.new(0.25, -4, 0, 72)
     gridLayout.CellPadding = UDim2.new(0, 6, 0, 6)
     gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
     gridLayout.Parent = grid
 
     local cells = {}
 
-    local function makeCell(order, icon, label, initial)
+    local function makeCell(order, icon, label, initial, accent)
         local cell = Instance.new("Frame")
         cell.BackgroundColor3 = Color3.fromRGB(28, 24, 40)
         cell.BorderSizePixel = 0
@@ -3758,9 +3897,16 @@ local function addPrincipalDashboard()
         applyCorner(cell, 6)
         applyStroke(cell, 1, BORDER, 0.5)
 
+        local accentBar = Instance.new("Frame")
+        accentBar.Size = UDim2.new(0, 2, 1, -8)
+        accentBar.Position = UDim2.fromOffset(0, 4)
+        accentBar.BackgroundColor3 = accent or RED_TOP
+        accentBar.BorderSizePixel = 0
+        accentBar.Parent = cell
+
         local ic = Instance.new("TextLabel")
         ic.BackgroundTransparency = 1
-        ic.Position = UDim2.fromOffset(6, 4)
+        ic.Position = UDim2.fromOffset(8, 4)
         ic.Size = UDim2.fromOffset(20, 18)
         ic.Text = icon
         styleText(ic, 12, false, TEXT_MAIN)
@@ -3768,8 +3914,8 @@ local function addPrincipalDashboard()
 
         local lb = Instance.new("TextLabel")
         lb.BackgroundTransparency = 1
-        lb.Position = UDim2.fromOffset(26, 4)
-        lb.Size = UDim2.new(1, -30, 0, 16)
+        lb.Position = UDim2.fromOffset(28, 6)
+        lb.Size = UDim2.new(1, -32, 0, 14)
         lb.TextXAlignment = Enum.TextXAlignment.Left
         lb.Text = label
         styleText(lb, 8, true, TEXT_SUB, FONT2)
@@ -3777,24 +3923,27 @@ local function addPrincipalDashboard()
 
         local vl = Instance.new("TextLabel")
         vl.BackgroundTransparency = 1
-        vl.Position = UDim2.fromOffset(6, 24)
-        vl.Size = UDim2.new(1, -12, 0, 22)
+        vl.Position = UDim2.fromOffset(8, 26)
+        vl.Size = UDim2.new(1, -12, 0, 36)
         vl.TextXAlignment = Enum.TextXAlignment.Left
+        vl.TextWrapped = true
         vl.Text = initial
-        styleText(vl, 12, true, TEXT_MAIN, FONT)
+        styleText(vl, 14, true, TEXT_MAIN, FONT)
         vl.Parent = cell
 
         return vl
     end
 
-    local valTime = makeCell(1, "⏱", T("Tiempo en sesión"), "0m 0s")
-    local valChar = makeCell(2, "🧍", T("Personaje"), LocalPlayer.DisplayName)
-    local valHp = makeCell(3, "❤", T("Vida"), "100")
-    local valSpd = makeCell(4, "🏃", T("Velocidad actual"), "16")
-    local valPos = makeCell(5, "📍", T("Posición"), "(0, 0, 0)")
-    local valSrv = makeCell(6, "🌍", T("Servidor"), "?")
+    local valTime = makeCell(1, "⏱", T("Tiempo en sesión"), "0m 0s", Color3.fromRGB(90, 160, 255))
+    local valChar = makeCell(2, "🧍", T("Personaje"), LocalPlayer.DisplayName, Color3.fromRGB(110, 235, 90))
+    local valHp = makeCell(3, "❤", T("Vida"), "100", Color3.fromRGB(255, 90, 90))
+    local valSpd = makeCell(4, "🏃", T("Velocidad actual"), "16", Color3.fromRGB(255, 160, 80))
 
-    -- Actualización periódica
+    local valPos = makeCell(5, "📍", T("Posición"), "(0, 0, 0)", Color3.fromRGB(180, 100, 255))
+    local valWorld = makeCell(6, "🌍", T("Mundo"), tostring(game.PlaceId), Color3.fromRGB(100, 200, 220))
+    local valExec = makeCell(7, "⚙", "Ejecutor", EXECUTOR, Color3.fromRGB(255, 200, 90))
+    local valPing = makeCell(8, "📡", "Ping", "—", Color3.fromRGB(255, 130, 130))
+
     task.spawn(function()
         while gui.Parent and container.Parent do
             local elapsed = math.floor(os.clock() - startTime)
@@ -3813,7 +3962,11 @@ local function addPrincipalDashboard()
                 valSpd.Text = "—"
                 valPos.Text = "—"
             end
-            valSrv.Text = game.JobId:sub(1, 8) .. "…"
+            valWorld.Text = tostring(game.PlaceId)
+            valExec.Text = EXECUTOR
+            pcall(function()
+                valPing.Text = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000)) .. " ms"
+            end)
 
             task.wait(1)
         end
@@ -3822,7 +3975,7 @@ local function addPrincipalDashboard()
     -- === WHAT'S NEW ===
     local whatsNew = Instance.new("Frame")
     whatsNew.Size = UDim2.new(1, 0, 0, 0)
-    whatsNew.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
+    whatsNew.BackgroundColor3 = Color3.fromRGB(18, 16, 26)
     whatsNew.BorderSizePixel = 0
     whatsNew.AutomaticSize = Enum.AutomaticSize.Y
     whatsNew.LayoutOrder = 6
@@ -3832,7 +3985,7 @@ local function addPrincipalDashboard()
 
     local whatsTitle = Instance.new("TextLabel")
     whatsTitle.BackgroundTransparency = 1
-    whatsTitle.Position = UDim2.fromOffset(10, 6)
+    whatsTitle.Position = UDim2.fromOffset(10, 8)
     whatsTitle.Size = UDim2.new(1, -20, 0, 18)
     whatsTitle.TextXAlignment = Enum.TextXAlignment.Left
     Lang.bind(function() whatsTitle.Text = "✦ " .. T("Novedades") end)
@@ -3841,7 +3994,7 @@ local function addPrincipalDashboard()
 
     local newsList = Instance.new("Frame")
     newsList.BackgroundTransparency = 1
-    newsList.Position = UDim2.fromOffset(8, 28)
+    newsList.Position = UDim2.fromOffset(8, 30)
     newsList.Size = UDim2.new(1, -16, 0, 0)
     newsList.AutomaticSize = Enum.AutomaticSize.Y
     newsList.Parent = whatsNew
@@ -3852,27 +4005,32 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), text = "v4.3 · Dashboard con sesión en vivo, novedades y estado del personaje"},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), text = "v4.3 · Coordenadas HUD + fila en tiempo real"},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), text = "v4.3 · Idioma corregido (sub-idiomas siempre visibles)"},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), text = "v4.2 · Nueva pestaña Farmeo y botón Coordenadas"},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), text = "v4.1 · Códigos: escaneo estricto en todo el mapa"},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), text = "v4.0 · Traducción completa al inglés"},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Dashboard tecnológico + ejecutor", detail = "Nuevo Dashboard con detección automática del ejecutor, 8 métricas en vivo de sesión y novedades expandibles."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Buscadores en ESP Pets y TP Pets", detail = "Añadido campo de búsqueda para filtrar por nombre de mascota en ESP Pets y TP Pets."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.4 · Códigos en todo el mapa", detail = "El escáner de códigos ahora recorre workspace + ReplicatedStorage + ServerStorage sin límite de distancia."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Nueva pestaña TP's", detail = "Añadida pestaña TP's debajo de Configuración para futuras funciones de teletransporte."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.4 · Emoji de pestañas corregido", detail = "Ahora el emoji va a la izquierda y el texto a la derecha, sin superponerse."},
+        {tag = "IMP", color = Color3.fromRGB(60, 120, 200), title = "v4.3 · Coordenadas + Farmeo + Idioma", detail = "HUD de coordenadas en tiempo real, nueva pestaña Farmeo y sub-idiomas corregidos."},
     }
 
+    local expandedStates = {}
+
     for i, item in ipairs(NEWS) do
-        local row = Instance.new("Frame")
-        row.BackgroundTransparency = 1
-        row.Size = UDim2.new(1, 0, 0, 22)
-        row.LayoutOrder = i
-        row.Parent = newsList
+        local itemFrame = Instance.new("Frame")
+        itemFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 38)
+        itemFrame.BorderSizePixel = 0
+        itemFrame.Size = UDim2.new(1, 0, 0, 24)
+        itemFrame.LayoutOrder = i
+        itemFrame.Parent = newsList
+        applyCorner(itemFrame, 5)
+        applyStroke(itemFrame, 1, BORDER, 0.5)
 
         local tag = Instance.new("Frame")
-        tag.Position = UDim2.fromOffset(0, 2)
+        tag.Position = UDim2.fromOffset(4, 4)
         tag.Size = UDim2.fromOffset(36, 16)
         tag.BackgroundColor3 = item.color
         tag.BorderSizePixel = 0
-        tag.Parent = row
+        tag.Parent = itemFrame
         applyCorner(tag, 3)
 
         local tagTxt = Instance.new("TextLabel")
@@ -3885,19 +4043,56 @@ local function addPrincipalDashboard()
         local txt = Instance.new("TextLabel")
         txt.BackgroundTransparency = 1
         txt.Position = UDim2.fromOffset(44, 0)
-        txt.Size = UDim2.new(1, -48, 1, 0)
+        txt.Size = UDim2.new(1, -52, 0, 24)
         txt.TextXAlignment = Enum.TextXAlignment.Left
-        txt.Text = item.text
-        txt.TextTruncate = Enum.TextTruncate.AtEnd
+        txt.Text = item.title
         styleText(txt, 10, false, TEXT_MAIN, FONT2)
-        txt.Parent = row
-    end
+        txt.Parent = itemFrame
 
-    -- Ajustar altura automática
-    task.defer(function()
-        local totalH = 44 + 8 + 84 + 8 + 64 + 8 + 46 + 8 + 150 + 8 + 28 + #NEWS * 22 + 14
-        whatsNew.Size = UDim2.new(1, 0, 0, totalH - 44 - 8 - 84 - 8 - 64 - 8 - 46 - 8 - 150 - 8)
-    end)
+        local arrow = Instance.new("TextLabel")
+        arrow.BackgroundTransparency = 1
+        arrow.AnchorPoint = Vector2.new(1, 0.5)
+        arrow.Position = UDim2.new(1, -4, 0.5, 0)
+        arrow.Size = UDim2.fromOffset(12, 24)
+        arrow.Text = "▸"
+        styleText(arrow, 12, true, TEXT_SUB, FONT)
+        arrow.Parent = itemFrame
+
+        local detail = Instance.new("TextLabel")
+        detail.BackgroundTransparency = 1
+        detail.Position = UDim2.fromOffset(10, 28)
+        detail.Size = UDim2.new(1, -20, 0, 0)
+        detail.TextXAlignment = Enum.TextXAlignment.Left
+        detail.TextWrapped = true
+        detail.Text = item.detail
+        detail.Visible = false
+        styleText(detail, 10, false, TEXT_SUB, FONT2)
+        detail.Parent = itemFrame
+
+        local expanded = false
+        local clickBtn = Instance.new("TextButton")
+        clickBtn.BackgroundTransparency = 1
+        clickBtn.Size = UDim2.fromScale(1, 1)
+        clickBtn.Text = ""
+        clickBtn.Parent = itemFrame
+        clickBtn.ZIndex = 5
+
+        clickBtn.Activated:Connect(function()
+            expanded = not expanded
+            if expanded then
+                detail.Visible = true
+                local detailHeight = math.max(40, #item.detail / 3)
+                tween(itemFrame, 0.2, {Size = UDim2.new(1, 0, 0, 28 + detailHeight)})
+                detail.Size = UDim2.new(1, -20, 0, detailHeight - 4)
+                arrow.Text = "▾"
+            else
+                tween(itemFrame, 0.2, {Size = UDim2.new(1, 0, 0, 24)})
+                arrow.Text = "▸"
+                task.wait(0.2)
+                if not expanded then detail.Visible = false end
+            end
+        end)
+    end
 
     registerRow(container, "PRINCIPAL", "Dashboard principal welcome back bienvenido sesion session novedades whatsnew", true)
 end
@@ -3964,6 +4159,7 @@ end)
 
 addLanguageRow()
 addDiscordRow()
+addPlaceholder("TPS", "🌀 TP's")
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
 
