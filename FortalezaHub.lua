@@ -1,9 +1,11 @@
 --[[
-    FORTALEZA HUB | V4.5
+    FORTALEZA HUB | V4.6
     Para Delta Executor (Android) - Luau
-    - Dashboard sesión arreglado (2x4 sin cortes)
-    - TP's con 5 destinos funcionales
-    - Códigos: escaneo estricto solo en workspace y a cualquier distancia
+    - Códigos restaurado (canjear + copiar + escaneo estricto workspace)
+    - Dashboard Principal mejorado
+    - TP's con tarjetas mejoradas (5 destinos)
+    - Guardar configuración funcional (JSON en archivo local)
+    - Texto de pestañas más grande
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -11,9 +13,10 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "4.5"
+local VERSION = "4.6"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -73,6 +76,92 @@ local State = {
     fastLoadOn = false,
     coordsOn = false,
 }
+
+----------------------------------------------------------------------
+-- GUARDAR / CARGAR CONFIGURACIÓN
+----------------------------------------------------------------------
+
+local Config = {
+    file = "FortalezaHub_config.json",
+    loaded = false,
+}
+
+local function collectConfig()
+    return {
+        version = VERSION,
+        speedValue = State.speedValue,
+        jumpValue = State.jumpValue,
+        flySpeed = State.flySpeed,
+        speedTimerValue = State.speedTimerValue,
+        speedStopDuration = State.speedStopDuration,
+        autoHitRange = AutoHit.range,
+        espPetsOnlyShop = ESPPets.onlyShop,
+        espPetsFilters = ESPPets.filters,
+        tpFilters = TPFilters,
+        tpVariantFilters = TPVariantFilters,
+        language = Lang.current,
+    }
+end
+
+local function saveConfig()
+    local ok, data = pcall(collectConfig)
+    if not ok then return false, "No se pudo recopilar" end
+    local ok2, encoded = pcall(function() return HttpService:JSONEncode(data) end)
+    if not ok2 then return false, "No se pudo codificar" end
+    local ok3 = pcall(function() writefile(Config.file, encoded) end)
+    if not ok3 then return false, "No se pudo escribir archivo" end
+    return true, "✓ Configuración guardada"
+end
+
+local function applyLoadedConfig(data)
+    if type(data) ~= "table" then return end
+    if type(data.speedValue) == "number" then State.speedValue = data.speedValue end
+    if type(data.jumpValue) == "number" then State.jumpValue = data.jumpValue end
+    if type(data.flySpeed) == "number" then State.flySpeed = data.flySpeed end
+    if type(data.speedTimerValue) == "number" then State.speedTimerValue = data.speedTimerValue end
+    if type(data.speedStopDuration) == "number" then State.speedStopDuration = data.speedStopDuration end
+    if type(data.autoHitRange) == "number" then AutoHit.range = data.autoHitRange end
+    if type(data.espPetsOnlyShop) == "boolean" then ESPPets.onlyShop = data.espPetsOnlyShop end
+    if type(data.espPetsFilters) == "table" then
+        for k, v in pairs(data.espPetsFilters) do
+            if ESPPets.filters[k] ~= nil and type(v) == "boolean" then
+                ESPPets.filters[k] = v
+            end
+        end
+    end
+    if type(data.tpFilters) == "table" then
+        for k, v in pairs(data.tpFilters) do
+            if TPFilters[k] ~= nil and type(v) == "boolean" then
+                TPFilters[k] = v
+            end
+        end
+    end
+    if type(data.tpVariantFilters) == "table" then
+        for k, v in pairs(data.tpVariantFilters) do
+            if TPVariantFilters[k] ~= nil and type(v) == "boolean" then
+                TPVariantFilters[k] = v
+            end
+        end
+    end
+    if type(data.language) == "string" then
+        if data.language == "en" or data.language == "es" then
+            Lang.current = data.language
+        end
+    end
+end
+
+local function loadConfig()
+    local ok, exists = pcall(function() return isfile(Config.file) end)
+    if not ok or not exists then return end
+    local ok2, content = pcall(function() return readfile(Config.file) end)
+    if not ok2 or type(content) ~= "string" or #content == 0 then return end
+    local ok3, data = pcall(function() return HttpService:JSONDecode(content) end)
+    if not ok3 or type(data) ~= "table" then return end
+    applyLoadedConfig(data)
+    Config.loaded = true
+end
+
+pcall(loadConfig)
 
 ----------------------------------------------------------------------
 -- FUNCIONES
@@ -567,10 +656,6 @@ local function getWorldPos(instance)
     return "?"
 end
 
--- Escaneo ESTRICTO SOLO en workspace, sin distancia:
---   1) ProximityPrompt con texto codigo/código/code/canjear/redeem
---   2) StringValue cuyo Value sea exactamente 6 dígitos
---   3) TextLabel/TextBox/TextButton cuyo Text sea exactamente 6 dígitos
 local function codeScan()
     local list = {}
     local seen = {}
@@ -927,6 +1012,9 @@ local Lang = {
         ["Demonio"] = "Demon",
         ["Hacker"] = "Hacker",
         ["Prehistoria"] = "Prehistoric",
+        ["Guardar configuración"] = "Save configuration",
+        ["✓ Configuración guardada"] = "✓ Configuration saved",
+        ["⚠ Error al guardar"] = "⚠ Save error",
     },
 }
 
@@ -1449,7 +1537,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES
+-- PESTAÑAS LATERALES (texto más grande)
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1486,19 +1574,19 @@ local function addTabButton(tab, emoji, text, x, y)
     local iconLbl = Instance.new("TextLabel")
     iconLbl.BackgroundTransparency = 1
     iconLbl.Position = UDim2.fromOffset(6, 0)
-    iconLbl.Size = UDim2.fromOffset(24, 46)
+    iconLbl.Size = UDim2.fromOffset(26, 46)
     iconLbl.Text = emoji
-    styleText(iconLbl, 16, false, TEXT_MAIN, FONT)
+    styleText(iconLbl, 18, false, TEXT_MAIN, FONT)
     iconLbl.Parent = btn
 
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
-    lbl.Position = UDim2.fromOffset(30, 0)
-    lbl.Size = UDim2.new(1, -32, 1, 0)
+    lbl.Position = UDim2.fromOffset(32, 0)
+    lbl.Size = UDim2.new(1, -34, 1, 0)
     lbl.Text = text
     lbl.TextWrapped = true
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    styleText(lbl, 12, true, TEXT_MAIN, FONT)
+    styleText(lbl, 15, true, TEXT_MAIN, FONT)
     lbl.Parent = btn
     Lang.bind(function() lbl.Text = T(text) end)
 
@@ -3140,6 +3228,60 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
+-- GUARDAR CONFIGURACIÓN ROW
+----------------------------------------------------------------------
+
+local function addSaveConfigRow()
+    local row = makeRow(56)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(12, 0)
+    label.Size = UDim2.new(1, -140, 1, 0)
+    Lang.bind(function() label.Text = "› " .. T("Guardar configuración") end)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 14, false, TEXT_MAIN, FONT2)
+    label.Parent = row
+
+    local statusLbl = Instance.new("TextLabel")
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Position = UDim2.fromOffset(12, 28)
+    statusLbl.Size = UDim2.new(1, -140, 0, 18)
+    statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+    statusLbl.Text = ""
+    styleText(statusLbl, 10, false, TEXT_SUB, FONT2)
+    statusLbl.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.AutoButtonColor = false
+    btn.BackgroundColor3 = WHITE
+    btn.BorderSizePixel = 0
+    btn.AnchorPoint = Vector2.new(1, 0.5)
+    btn.Position = UDim2.new(1, -10, 0.5, 0)
+    btn.Size = UDim2.fromOffset(110, 32)
+    btn.Text = "GUARDAR"
+    styleText(btn, 12, true, TEXT_MAIN, FONT)
+    btn.Parent = row
+    applyCorner(btn, 7)
+    applyStroke(btn, 1.5, BORDER, 0.4)
+    applyGradient(btn, GREEN_TOP, GREEN_BOT, 90)
+    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(130, 255, 110)}) end)
+    btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = WHITE}) end)
+
+    btn.Activated:Connect(function()
+        local ok, msg = saveConfig()
+        statusLbl.Text = msg
+        statusLbl.TextColor3 = ok and GREEN_TOP or RED_TOP
+        btn.Text = ok and "✓" or "✕"
+        task.delay(1.2, function()
+            btn.Text = "GUARDAR"
+        end)
+    end)
+
+    registerRow(row, "CONFIG", "Guardar configuracion save config settings")
+end
+
+----------------------------------------------------------------------
 -- SPEED HACK CON TIMER
 ----------------------------------------------------------------------
 
@@ -3599,7 +3741,7 @@ local function addCoordsRow()
 end
 
 ----------------------------------------------------------------------
--- PRINCIPAL (DASHBOARD TECNOLÓGICO)
+-- PRINCIPAL (DASHBOARD)
 ----------------------------------------------------------------------
 
 local function addPrincipalDashboard()
@@ -3843,7 +3985,7 @@ local function addPrincipalDashboard()
         pcall(function() ts:Teleport(game.PlaceId, LocalPlayer) end)
     end)
 
-    -- SESSION PANEL (2 columnas x 4 filas, sin cortes)
+    -- SESSION PANEL
     local session = Instance.new("Frame")
     session.Size = UDim2.new(1, 0, 0, 240)
     session.BackgroundColor3 = Color3.fromRGB(18, 16, 26)
@@ -3998,12 +4140,11 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.5 · TP's funcionales (5 destinos)", detail = "Nieve, Setas, Demonio, Hacker y Prehistoria con botones IR funcionales en la pestaña TP's."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.5 · Sesión del Dashboard arreglada", detail = "Rejilla 2x4 sin cortes de texto. PlaceId recortado a 10 caracteres. Todo cabe bien en cada celda."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.5 · Códigos: solo workspace + estricto", detail = "El escáner recorre todo workspace sin límite de distancia y solo acepta ProximityPrompt con texto de código + StringValue/TextLabel de exactamente 6 dígitos."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Dashboard tecnológico + ejecutor", detail = "Dashboard con detección automática del ejecutor y novedades expandibles."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Buscadores en ESP Pets y TP Pets", detail = "Filtro por nombre de mascota en ambos."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.4 · Nueva pestaña TP's", detail = "Añadida debajo de Configuración."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.6 · Guardar configuración", detail = "Nuevo botón en Configuración que guarda todos los sliders, filtros e idioma en un archivo JSON local. Se carga automáticamente al iniciar."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.6 · Pestañas más grandes", detail = "Texto de las pestañas laterales aumentado a 15px para mejor lectura en móvil."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.6 · Códigos restaurado", detail = "Escaneo estricto en workspace (ProximityPrompt con texto de código y StringValue/TextLabel de 6 dígitos) + botones CANJEAR y COPIAR."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.5 · TP's funcionales", detail = "5 destinos: Nieve, Setas, Demonio, Hacker y Prehistoria con teletransporte directo."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.5 · Sesión arreglada", detail = "Grid 2x4 sin cortes de texto. PlaceId recortado a 10 caracteres."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -4089,7 +4230,7 @@ local function addPrincipalDashboard()
 end
 
 ----------------------------------------------------------------------
--- TP'S (5 destinos)
+-- TP'S (tarjetas mejoradas)
 ----------------------------------------------------------------------
 
 local function teleportToCoords(x, y, z)
@@ -4111,41 +4252,73 @@ local function teleportToCoords(x, y, z)
     return true
 end
 
-local function addTPButton(name, coords, alias)
-    local row = makeRow(48)
+local function addTPCard(icon, name, coords, accent, alias)
+    local card = Instance.new("Frame")
+    card.Name = "TP_" .. name
+    card.Size = UDim2.new(1, -10, 0, 64)
+    card.BackgroundColor3 = Color3.fromRGB(24, 20, 34)
+    card.BorderSizePixel = 0
+    card.Parent = scroll
+    applyCorner(card, 10)
+    applyStroke(card, 1, Color3.fromRGB(80, 70, 120), 0.4)
+    applyGradient(card, Color3.fromRGB(34, 26, 50), Color3.fromRGB(20, 16, 28), 90)
 
-    local label = Instance.new("TextLabel")
-    label.BackgroundTransparency = 1
-    label.Position = UDim2.fromOffset(12, 0)
-    label.Size = UDim2.new(1, -110, 1, 0)
-    Lang.bind(function() label.Text = T(name) end)
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    styleText(label, 14, false, TEXT_MAIN, FONT2)
-    label.Parent = row
+    local accentBar = Instance.new("Frame")
+    accentBar.Size = UDim2.new(0, 3, 1, -12)
+    accentBar.Position = UDim2.fromOffset(0, 6)
+    accentBar.BackgroundColor3 = accent
+    accentBar.BorderSizePixel = 0
+    accentBar.Parent = card
+    applyCorner(accentBar, 2)
+
+    local iconBox = Instance.new("Frame")
+    iconBox.Position = UDim2.fromOffset(14, 12)
+    iconBox.Size = UDim2.fromOffset(40, 40)
+    iconBox.BackgroundColor3 = Color3.fromRGB(40, 32, 58)
+    iconBox.BorderSizePixel = 0
+    iconBox.Parent = card
+    applyCorner(iconBox, 20)
+    applyStroke(iconBox, 1.5, accent, 0.4)
+
+    local iconLbl = Instance.new("TextLabel")
+    iconLbl.BackgroundTransparency = 1
+    iconLbl.Size = UDim2.fromScale(1, 1)
+    iconLbl.Text = icon
+    styleText(iconLbl, 20, true, TEXT_MAIN)
+    iconLbl.Parent = iconBox
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Position = UDim2.fromOffset(64, 10)
+    nameLbl.Size = UDim2.new(1, -150, 0, 20)
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    Lang.bind(function() nameLbl.Text = T(name) end)
+    styleText(nameLbl, 15, false, TEXT_MAIN, FONT)
+    nameLbl.Parent = card
 
     local coordsLbl = Instance.new("TextLabel")
     coordsLbl.BackgroundTransparency = 1
-    coordsLbl.Position = UDim2.fromOffset(12, 26)
-    coordsLbl.Size = UDim2.new(1, -110, 0, 14)
-    coordsLbl.Text = string.format("(%.0f, %.0f, %.0f)", coords[1], coords[2], coords[3])
+    coordsLbl.Position = UDim2.fromOffset(64, 30)
+    coordsLbl.Size = UDim2.new(1, -150, 0, 16)
     coordsLbl.TextXAlignment = Enum.TextXAlignment.Left
+    coordsLbl.Text = string.format("X: %.0f · Y: %.0f · Z: %.0f", coords[1], coords[2], coords[3])
     styleText(coordsLbl, 10, false, TEXT_SUB, FONT2)
-    coordsLbl.Parent = row
+    coordsLbl.Parent = card
 
     local btn = Instance.new("TextButton")
     btn.AutoButtonColor = false
     btn.BackgroundColor3 = WHITE
     btn.BorderSizePixel = 0
     btn.AnchorPoint = Vector2.new(1, 0.5)
-    btn.Position = UDim2.new(1, -10, 0.5, 0)
-    btn.Size = UDim2.fromOffset(90, 30)
+    btn.Position = UDim2.new(1, -12, 0.5, 0)
+    btn.Size = UDim2.fromOffset(72, 34)
     btn.Text = "IR"
     styleText(btn, 12, true, TEXT_MAIN, FONT)
-    btn.Parent = row
+    btn.Parent = card
     applyCorner(btn, 7)
     applyStroke(btn, 1.5, BORDER, 0.4)
-    applyGradient(btn, RED_TOP, RED_BOT, 90)
-    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 110, 110)}) end)
+    applyGradient(btn, accent, Color3.fromRGB(20, 15, 30), 90)
+    btn.MouseEnter:Connect(function() tween(btn, 0.12, {BackgroundColor3 = Color3.fromRGB(255, 130, 130)}) end)
     btn.MouseLeave:Connect(function() tween(btn, 0.12, {BackgroundColor3 = WHITE}) end)
 
     btn.Activated:Connect(function()
@@ -4156,7 +4329,7 @@ local function addTPButton(name, coords, alias)
         end)
     end)
 
-    registerRow(row, "TPS", name .. " " .. (alias or ""))
+    registerRow(card, "TPS", name .. " " .. (alias or ""))
 end
 
 ----------------------------------------------------------------------
@@ -4220,14 +4393,15 @@ addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer",
 end)
 
 addLanguageRow()
+addSaveConfigRow()
 addDiscordRow()
 
 -- TP's
-addTPButton("Nieve", {-34, 5, 1567}, "nieve snow bioma")
-addTPButton("Setas", {-58, 12, 1954}, "setas mushroom bioma")
-addTPButton("Demonio", {-912, 246, 2989}, "demonio demon bioma")
-addTPButton("Hacker", {-94, 247, 3296}, "hacker bioma")
-addTPButton("Prehistoria", {-89, 10, 4479}, "prehistoria prehistoric bioma")
+addTPCard("❄️", "Nieve", {-34, 5, 1567}, Color3.fromRGB(140, 220, 255), "nieve snow bioma")
+addTPCard("🍄", "Setas", {-58, 12, 1954}, Color3.fromRGB(255, 120, 120), "setas mushroom bioma")
+addTPCard("👹", "Demonio", {-912, 246, 2989}, Color3.fromRGB(255, 60, 60), "demonio demon bioma")
+addTPCard("💻", "Hacker", {-94, 247, 3296}, Color3.fromRGB(90, 255, 150), "hacker bioma")
+addTPCard("🦖", "Prehistoria", {-89, 10, 4479}, Color3.fromRGB(255, 200, 90), "prehistoria prehistoric bioma")
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
 
