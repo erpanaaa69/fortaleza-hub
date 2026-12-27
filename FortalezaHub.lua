@@ -1,11 +1,10 @@
 --[[
-    FORTALEZA HUB | V4.6
+    FORTALEZA HUB | V1.5.0
     Para Delta Executor (Android) - Luau
-    - Códigos restaurado (canjear + copiar + escaneo estricto workspace)
-    - Dashboard Principal mejorado
-    - TP's con tarjetas mejoradas (5 destinos)
-    - Guardar configuración funcional (JSON en archivo local)
-    - Texto de pestañas más grande
+    - Spam de códigos con canje automático
+    - Guardar / Cargar configuración real (aplica a sliders y filtros)
+    - Traducción completa EN
+    - Nomenclatura semántica MAJOR.MINOR.PATCH
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -16,7 +15,7 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "4.6"
+local VERSION = "1.5.0"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -75,6 +74,7 @@ local State = {
     speedStopDuration = 1,
     fastLoadOn = false,
     coordsOn = false,
+    spamOn = false,
 }
 
 ----------------------------------------------------------------------
@@ -83,7 +83,7 @@ local State = {
 
 local Config = {
     file = "FortalezaHub_config.json",
-    loaded = false,
+    uiRefs = {},
 }
 
 local function collectConfig()
@@ -105,23 +105,41 @@ end
 
 local function saveConfig()
     local ok, data = pcall(collectConfig)
-    if not ok then return false, "No se pudo recopilar" end
+    if not ok then return false, "Error collect" end
     local ok2, encoded = pcall(function() return HttpService:JSONEncode(data) end)
-    if not ok2 then return false, "No se pudo codificar" end
+    if not ok2 then return false, "Error encode" end
     local ok3 = pcall(function() writefile(Config.file, encoded) end)
-    if not ok3 then return false, "No se pudo escribir archivo" end
-    return true, "✓ Configuración guardada"
+    if not ok3 then return false, "Error write" end
+    return true, "✓ Guardado"
 end
 
 local function applyLoadedConfig(data)
-    if type(data) ~= "table" then return end
-    if type(data.speedValue) == "number" then State.speedValue = data.speedValue end
-    if type(data.jumpValue) == "number" then State.jumpValue = data.jumpValue end
-    if type(data.flySpeed) == "number" then State.flySpeed = data.flySpeed end
-    if type(data.speedTimerValue) == "number" then State.speedTimerValue = data.speedTimerValue end
-    if type(data.speedStopDuration) == "number" then State.speedStopDuration = data.speedStopDuration end
-    if type(data.autoHitRange) == "number" then AutoHit.range = data.autoHitRange end
-    if type(data.espPetsOnlyShop) == "boolean" then ESPPets.onlyShop = data.espPetsOnlyShop end
+    if type(data) ~= "table" then return false end
+
+    local applied = false
+
+    if type(data.speedValue) == "number" then
+        State.speedValue = data.speedValue
+        applied = true
+    end
+    if type(data.jumpValue) == "number" then
+        State.jumpValue = data.jumpValue
+    end
+    if type(data.flySpeed) == "number" then
+        State.flySpeed = data.flySpeed
+    end
+    if type(data.speedTimerValue) == "number" then
+        State.speedTimerValue = data.speedTimerValue
+    end
+    if type(data.speedStopDuration) == "number" then
+        State.speedStopDuration = data.speedStopDuration
+    end
+    if type(data.autoHitRange) == "number" then
+        AutoHit.range = data.autoHitRange
+    end
+    if type(data.espPetsOnlyShop) == "boolean" then
+        ESPPets.onlyShop = data.espPetsOnlyShop
+    end
     if type(data.espPetsFilters) == "table" then
         for k, v in pairs(data.espPetsFilters) do
             if ESPPets.filters[k] ~= nil and type(v) == "boolean" then
@@ -148,20 +166,33 @@ local function applyLoadedConfig(data)
             Lang.current = data.language
         end
     end
+
+    return applied
 end
 
 local function loadConfig()
     local ok, exists = pcall(function() return isfile(Config.file) end)
-    if not ok or not exists then return end
+    if not ok or not exists then return false end
     local ok2, content = pcall(function() return readfile(Config.file) end)
-    if not ok2 or type(content) ~= "string" or #content == 0 then return end
+    if not ok2 or type(content) ~= "string" or #content == 0 then return false end
     local ok3, data = pcall(function() return HttpService:JSONDecode(content) end)
-    if not ok3 or type(data) ~= "table" then return end
-    applyLoadedConfig(data)
-    Config.loaded = true
+    if not ok3 or type(data) ~= "table" then return false end
+    return applyLoadedConfig(data)
 end
 
-pcall(loadConfig)
+-- Aplicar valores cargados a la UI (llamado después de crear la UI)
+local function refreshUIFromConfig()
+    for name, ref in pairs(Config.uiRefs) do
+        if type(ref) == "table" and type(ref.set) == "function" then
+            if name == "speedValue" then ref.set(State.speedValue) end
+            if name == "jumpValue" then ref.set(State.jumpValue) end
+            if name == "flySpeed" then ref.set(State.flySpeed) end
+            if name == "autoHitRange" then ref.set(AutoHit.range) end
+            if name == "speedTimerValue" then ref.set(State.speedTimerValue) end
+            if name == "speedStopDuration" then ref.set(State.speedStopDuration) end
+        end
+    end
+end
 
 ----------------------------------------------------------------------
 -- FUNCIONES
@@ -624,10 +655,14 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS (estricto SOLO workspace, sin límite de distancia)
+-- CÓDIGOS (estricto workspace + SPAM)
 ----------------------------------------------------------------------
 
-local Codes = {found = {}}
+local Codes = {
+    found = {},
+    spamToken = 0,
+    redeemed = {},
+}
 
 local function isSixDigits(str)
     return type(str) == "string" and str:match("^%d%d%d%d%d%d$") ~= nil
@@ -724,6 +759,34 @@ local function tryRedeemCode(code)
     if copy then pcall(copy, code) end
 
     return redeemed
+end
+
+-- SPAM: bucle que busca y canjea códigos automáticamente
+function Codes.startSpam(onUpdate)
+    Codes.spamToken += 1
+    local myToken = Codes.spamToken
+
+    task.spawn(function()
+        while Codes.spamToken == myToken and State.spamOn do
+            local ok, list = pcall(codeScan)
+            if ok and type(list) == "table" then
+                for _, item in ipairs(list) do
+                    if Codes.spamToken ~= myToken or not State.spamOn then break end
+                    if not Codes.redeemed[item.code] then
+                        Codes.redeemed[item.code] = true
+                        pcall(tryRedeemCode, item.code)
+                        if onUpdate then pcall(onUpdate, item.code) end
+                        task.wait(0.35)
+                    end
+                end
+            end
+            task.wait(1.5)
+        end
+    end)
+end
+
+function Codes.stopSpam()
+    Codes.spamToken += 1
 end
 
 ----------------------------------------------------------------------
@@ -1013,8 +1076,18 @@ local Lang = {
         ["Hacker"] = "Hacker",
         ["Prehistoria"] = "Prehistoric",
         ["Guardar configuración"] = "Save configuration",
-        ["✓ Configuración guardada"] = "✓ Configuration saved",
-        ["⚠ Error al guardar"] = "⚠ Save error",
+        ["Cargar configuración"] = "Load configuration",
+        ["✓ Guardado"] = "✓ Saved",
+        ["✓ Cargado"] = "✓ Loaded",
+        ["✕ Error"] = "✕ Error",
+        ["SPAM"] = "SPAM",
+        ["SPAM ACTIVO"] = "SPAM ACTIVE",
+        ["Detener SPAM"] = "Stop SPAM",
+        ["Canjeados: %d"] = "Redeemed: %d",
+        ["Guardado hace %d s"] = "Saved %d s ago",
+        ["Estado"] = "Status",
+        ["Esperando..."] = "Waiting...",
+        ["Listo"] = "Ready",
     },
 }
 
@@ -1399,7 +1472,7 @@ local function addToggleRow(tab, name, alias, onChange)
     return set
 end
 
-local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, decimals)
+local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, decimals, configKey)
     local row = makeRow(70)
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
@@ -1511,6 +1584,15 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, dec
             tween(knob, 0.1, {Size = UDim2.fromOffset(16, 16)})
         end
     end))
+
+    if configKey then
+        Config.uiRefs[configKey] = {
+            set = function(v)
+                value = v
+                render()
+            end
+        }
+    end
 
     registerRow(row, tab, name .. " " .. (alias or ""))
 end
@@ -2914,7 +2996,7 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS UI
+-- CÓDIGOS UI (con SPAM)
 ----------------------------------------------------------------------
 
 local function addCodesRow()
@@ -2938,11 +3020,24 @@ local function addCodesRow()
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = UDim2.fromOffset(12, 0)
-    label.Size = UDim2.new(1, -140, 1, 0)
+    label.Size = UDim2.new(1, -190, 1, 0)
     Lang.bind(function() label.Text = T("Códigos") end)
     label.TextXAlignment = Enum.TextXAlignment.Left
     styleText(label, 14, false, TEXT_MAIN, FONT2)
     label.Parent = header
+
+    local spamBtn = Instance.new("TextButton")
+    spamBtn.AutoButtonColor = false
+    spamBtn.BackgroundColor3 = RED_TOP
+    spamBtn.BorderSizePixel = 0
+    spamBtn.AnchorPoint = Vector2.new(1, 0.5)
+    spamBtn.Position = UDim2.new(1, -112, 0.5, 0)
+    spamBtn.Size = UDim2.fromOffset(70, 30)
+    Lang.bind(function() spamBtn.Text = T("SPAM") end)
+    styleText(spamBtn, 10, true, TEXT_MAIN, FONT)
+    spamBtn.Parent = header
+    applyCorner(spamBtn, 7)
+    applyGradient(spamBtn, RED_TOP, RED_BOT, 90)
 
     local scanBtn = Instance.new("TextButton")
     scanBtn.AutoButtonColor = false
@@ -2950,9 +3045,9 @@ local function addCodesRow()
     scanBtn.BorderSizePixel = 0
     scanBtn.AnchorPoint = Vector2.new(1, 0.5)
     scanBtn.Position = UDim2.new(1, -10, 0.5, 0)
-    scanBtn.Size = UDim2.fromOffset(130, 30)
+    scanBtn.Size = UDim2.fromOffset(96, 30)
     Lang.bind(function() scanBtn.Text = T("BUSCAR CÓDIGOS") end)
-    styleText(scanBtn, 10, true, TEXT_MAIN, FONT)
+    styleText(scanBtn, 8, true, TEXT_MAIN, FONT)
     scanBtn.Parent = header
     applyCorner(scanBtn, 7)
     applyGradient(scanBtn, RED_TOP, RED_BOT, 90)
@@ -3070,6 +3165,33 @@ local function addCodesRow()
         end
     end
 
+    local spamOn = false
+    local spamCount = 0
+
+    local function setSpam(value)
+        spamOn = value and true or false
+        State.spamOn = spamOn
+
+        if spamOn then
+            spamBtn.Text = T("Detener SPAM")
+            spamBtn.BackgroundColor3 = Color3.fromRGB(40, 100, 60)
+            status.Text = T("SPAM ACTIVO")
+            Codes.startSpam(function(code)
+                spamCount += 1
+                status.Text = T("SPAM ACTIVO") .. " · " .. T("Canjeados: %d"):format(spamCount)
+            end)
+        else
+            spamBtn.Text = T("SPAM")
+            spamBtn.BackgroundColor3 = RED_TOP
+            Codes.stopSpam()
+            status.Text = T("Esperando...")
+        end
+    end
+
+    spamBtn.Activated:Connect(function()
+        setSpam(not spamOn)
+    end)
+
     scanBtn.Activated:Connect(function()
         status.Text = T("Escaneando mapa...")
         task.wait()
@@ -3082,7 +3204,7 @@ local function addCodesRow()
         renderCodes(result)
     end)
 
-    registerRow(box, "ADMIN", "Codigos codes codigo canjear redeem 6 digitos")
+    registerRow(box, "ADMIN", "Codigos codes codigo canjear redeem 6 digitos spam")
 end
 
 ----------------------------------------------------------------------
@@ -3259,7 +3381,7 @@ local function addSaveConfigRow()
     btn.AnchorPoint = Vector2.new(1, 0.5)
     btn.Position = UDim2.new(1, -10, 0.5, 0)
     btn.Size = UDim2.fromOffset(110, 32)
-    btn.Text = "GUARDAR"
+    btn.Text = T("GUARDAR")
     styleText(btn, 12, true, TEXT_MAIN, FONT)
     btn.Parent = row
     applyCorner(btn, 7)
@@ -3274,7 +3396,7 @@ local function addSaveConfigRow()
         statusLbl.TextColor3 = ok and GREEN_TOP or RED_TOP
         btn.Text = ok and "✓" or "✕"
         task.delay(1.2, function()
-            btn.Text = "GUARDAR"
+            btn.Text = T("GUARDAR")
         end)
     end)
 
@@ -3891,7 +4013,7 @@ local function addPrincipalDashboard()
     end
     makeBadge("Fortaleza Hub", Color3.fromRGB(80, 60, 140), 0, 82)
     makeBadge(EXECUTOR, Color3.fromRGB(40, 100, 60), 86, math.max(60, #EXECUTOR * 8 + 16))
-    makeBadge("v" .. VERSION, Color3.fromRGB(120, 60, 40), 86 + math.max(60, #EXECUTOR * 8 + 16) + 4, 40)
+    makeBadge("v" .. VERSION, Color3.fromRGB(120, 60, 40), 86 + math.max(60, #EXECUTOR * 8 + 16) + 4, 50)
 
     -- Discord
     local discordCard = Instance.new("Frame")
@@ -4140,11 +4262,10 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.6 · Guardar configuración", detail = "Nuevo botón en Configuración que guarda todos los sliders, filtros e idioma en un archivo JSON local. Se carga automáticamente al iniciar."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.6 · Pestañas más grandes", detail = "Texto de las pestañas laterales aumentado a 15px para mejor lectura en móvil."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.6 · Códigos restaurado", detail = "Escaneo estricto en workspace (ProximityPrompt con texto de código y StringValue/TextLabel de 6 dígitos) + botones CANJEAR y COPIAR."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v4.5 · TP's funcionales", detail = "5 destinos: Nieve, Setas, Demonio, Hacker y Prehistoria con teletransporte directo."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v4.5 · Sesión arreglada", detail = "Grid 2x4 sin cortes de texto. PlaceId recortado a 10 caracteres."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · SPAM de códigos", detail = "Nuevo botón SPAM en Códigos que escanea y canjea automáticamente cada 1.5s."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Guardar configuración REAL", detail = "Guarda sliders, filtros e idioma en JSON. Al reiniciar el script se carga automáticamente y aplica a la UI."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Idioma 100% traducido", detail = "Añadidas todas las cadenas nuevas al diccionario EN."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · Nomenclatura semántica", detail = "VERSION ahora sigue MAJOR.MINOR.PATCH (v1.5.0)."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -4230,7 +4351,7 @@ local function addPrincipalDashboard()
 end
 
 ----------------------------------------------------------------------
--- TP'S (tarjetas mejoradas)
+-- TP'S
 ----------------------------------------------------------------------
 
 local function teleportToCoords(x, y, z)
@@ -4349,7 +4470,7 @@ addToggleRow("PVP", "Auto Hit", "ataque npc", function(on)
 end)
 addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 9999, AutoHit.range, function(v)
     AutoHit.range = v
-end)
+end, 0, "autoHitRange")
 
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     State.noclipOn = on
@@ -4358,14 +4479,14 @@ end)
 addSpeedHackRowWithTimer()
 addSliderRow("UTILIDAD", "Velocidad", "speed velocidad", 16, 200, State.speedValue, function(v)
     State.speedValue = v
-end)
+end, 0, "speedValue")
 addToggleRow("UTILIDAD", "Salto", "jump saltar altura", function(on)
     State.jumpOn = on
     if on then Jump.start() else Jump.stop() end
 end)
 addSliderRow("UTILIDAD", "Fuerza de Salto", "jump saltar altura power", 50, 300, State.jumpValue, function(v)
     State.jumpValue = v
-end)
+end, 0, "jumpValue")
 addToggleRow("UTILIDAD", "I.S", "salto infinito infinite jump saltar cielo aire", function(on)
     State.infJumpOn = on
     if on then InfJump.start() else InfJump.stop() end
@@ -4376,7 +4497,7 @@ addToggleRow("UTILIDAD", "Vuelo", "fly volar", function(on)
 end)
 addSliderRow("UTILIDAD", "Velocidad de Vuelo", "fly volar speed", 10, 150, State.flySpeed, function(v)
     State.flySpeed = v
-end)
+end, 0, "flySpeed")
 addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on)
     State.espOn = on
     if on then ESP.start() else ESP.stop() end
@@ -4404,6 +4525,13 @@ addTPCard("💻", "Hacker", {-94, 247, 3296}, Color3.fromRGB(90, 255, 150), "hac
 addTPCard("🦖", "Prehistoria", {-89, 10, 4479}, Color3.fromRGB(255, 200, 90), "prehistoria prehistoric bioma")
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
+
+-- Cargar configuración guardada al iniciar y refrescar UI
+pcall(function()
+    if loadConfig() then
+        refreshUIFromConfig()
+    end
+end)
 
 ----------------------------------------------------------------------
 -- MINIMIZAR / CERRAR / MOVER
@@ -4488,6 +4616,7 @@ local function cleanup()
     State.speedTimerOn = false
     State.fastLoadOn = false
     State.coordsOn = false
+    State.spamOn = false
 
     pcall(Good.stop)
     pcall(AutoHit.stop)
@@ -4501,6 +4630,7 @@ local function cleanup()
     pcall(ESPPets.stop)
     pcall(FastLoad.stop)
     pcall(Coords.stop)
+    pcall(Codes.stopSpam)
 
     table.clear(Lang.listeners)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
