@@ -1,10 +1,9 @@
 --[[
-    FORTALEZA HUB | V1.5.0
+    FORTALEZA HUB | V1.5.1
     Para Delta Executor (Android) - Luau
-    - Spam de códigos con canje automático
-    - Guardar / Cargar configuración real (aplica a sliders y filtros)
-    - Traducción completa EN
-    - Nomenclatura semántica MAJOR.MINOR.PATCH
+    - Fix "error collect" al guardar configuración
+    - SPAM de códigos cada 0.10s
+    - Botón "Desplegar pestaña" por pestaña con estado Activado/Desactivado
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -15,7 +14,7 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "1.5.0"
+local VERSION = "1.5.1"
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -24,19 +23,14 @@ do
     end
 end
 
--- Detectar ejecutor
 local EXECUTOR = "Desconocido"
 pcall(function()
     if type(identifyexecutor) == "function" then
         local ok, name = pcall(identifyexecutor)
-        if ok and type(name) == "string" and #name > 0 then
-            EXECUTOR = name
-        end
+        if ok and type(name) == "string" and #name > 0 then EXECUTOR = name end
     elseif type(getexecutorname) == "function" then
         local ok, name = pcall(getexecutorname)
-        if ok and type(name) == "string" and #name > 0 then
-            EXECUTOR = name
-        end
+        if ok and type(name) == "string" and #name > 0 then EXECUTOR = name end
     end
 end)
 
@@ -78,7 +72,7 @@ local State = {
 }
 
 ----------------------------------------------------------------------
--- GUARDAR / CARGAR CONFIGURACIÓN
+-- CONFIGURACIÓN (declaración temprana de contenedores)
 ----------------------------------------------------------------------
 
 local Config = {
@@ -86,28 +80,43 @@ local Config = {
     uiRefs = {},
 }
 
-local function collectConfig()
-    return {
-        version = VERSION,
-        speedValue = State.speedValue,
-        jumpValue = State.jumpValue,
-        flySpeed = State.flySpeed,
-        speedTimerValue = State.speedTimerValue,
-        speedStopDuration = State.speedStopDuration,
-        autoHitRange = AutoHit.range,
-        espPetsOnlyShop = ESPPets.onlyShop,
-        espPetsFilters = ESPPets.filters,
-        tpFilters = TPFilters,
-        tpVariantFilters = TPVariantFilters,
-        language = Lang.current,
-    }
+-- Estas tablas se rellenan más abajo pero deben existir como locales aquí
+local AutoHit, ESPPets, TPFilters, TPVariantFilters, Lang
+
+local function safeCollect()
+    local data = {version = VERSION}
+    data.speedValue = State.speedValue
+    data.jumpValue = State.jumpValue
+    data.flySpeed = State.flySpeed
+    data.speedTimerValue = State.speedTimerValue
+    data.speedStopDuration = State.speedStopDuration
+    if AutoHit and type(AutoHit.range) == "number" then
+        data.autoHitRange = AutoHit.range
+    end
+    if ESPPets then
+        data.espPetsOnlyShop = ESPPets.onlyShop
+        data.espPetsFilters = {}
+        for k, v in pairs(ESPPets.filters) do data.espPetsFilters[k] = v end
+    end
+    if TPFilters then
+        data.tpFilters = {}
+        for k, v in pairs(TPFilters) do data.tpFilters[k] = v end
+    end
+    if TPVariantFilters then
+        data.tpVariantFilters = {}
+        for k, v in pairs(TPVariantFilters) do data.tpVariantFilters[k] = v end
+    end
+    if Lang then
+        data.language = Lang.current
+    end
+    return data
 end
 
 local function saveConfig()
-    local ok, data = pcall(collectConfig)
-    if not ok then return false, "Error collect" end
+    local ok, data = pcall(safeCollect)
+    if not ok or type(data) ~= "table" then return false, "Error collect" end
     local ok2, encoded = pcall(function() return HttpService:JSONEncode(data) end)
-    if not ok2 then return false, "Error encode" end
+    if not ok2 or type(encoded) ~= "string" then return false, "Error encode" end
     local ok3 = pcall(function() writefile(Config.file, encoded) end)
     if not ok3 then return false, "Error write" end
     return true, "✓ Guardado"
@@ -115,59 +124,42 @@ end
 
 local function applyLoadedConfig(data)
     if type(data) ~= "table" then return false end
-
-    local applied = false
-
-    if type(data.speedValue) == "number" then
-        State.speedValue = data.speedValue
-        applied = true
-    end
-    if type(data.jumpValue) == "number" then
-        State.jumpValue = data.jumpValue
-    end
-    if type(data.flySpeed) == "number" then
-        State.flySpeed = data.flySpeed
-    end
-    if type(data.speedTimerValue) == "number" then
-        State.speedTimerValue = data.speedTimerValue
-    end
-    if type(data.speedStopDuration) == "number" then
-        State.speedStopDuration = data.speedStopDuration
-    end
-    if type(data.autoHitRange) == "number" then
-        AutoHit.range = data.autoHitRange
-    end
-    if type(data.espPetsOnlyShop) == "boolean" then
-        ESPPets.onlyShop = data.espPetsOnlyShop
-    end
-    if type(data.espPetsFilters) == "table" then
-        for k, v in pairs(data.espPetsFilters) do
-            if ESPPets.filters[k] ~= nil and type(v) == "boolean" then
-                ESPPets.filters[k] = v
+    if type(data.speedValue) == "number" then State.speedValue = data.speedValue end
+    if type(data.jumpValue) == "number" then State.jumpValue = data.jumpValue end
+    if type(data.flySpeed) == "number" then State.flySpeed = data.flySpeed end
+    if type(data.speedTimerValue) == "number" then State.speedTimerValue = data.speedTimerValue end
+    if type(data.speedStopDuration) == "number" then State.speedStopDuration = data.speedStopDuration end
+    if AutoHit and type(data.autoHitRange) == "number" then AutoHit.range = data.autoHitRange end
+    if ESPPets then
+        if type(data.espPetsOnlyShop) == "boolean" then ESPPets.onlyShop = data.espPetsOnlyShop end
+        if type(data.espPetsFilters) == "table" then
+            for k, v in pairs(data.espPetsFilters) do
+                if ESPPets.filters[k] ~= nil and type(v) == "boolean" then
+                    ESPPets.filters[k] = v
+                end
             end
         end
     end
-    if type(data.tpFilters) == "table" then
+    if TPFilters and type(data.tpFilters) == "table" then
         for k, v in pairs(data.tpFilters) do
             if TPFilters[k] ~= nil and type(v) == "boolean" then
                 TPFilters[k] = v
             end
         end
     end
-    if type(data.tpVariantFilters) == "table" then
+    if TPVariantFilters and type(data.tpVariantFilters) == "table" then
         for k, v in pairs(data.tpVariantFilters) do
             if TPVariantFilters[k] ~= nil and type(v) == "boolean" then
                 TPVariantFilters[k] = v
             end
         end
     end
-    if type(data.language) == "string" then
+    if Lang and type(data.language) == "string" then
         if data.language == "en" or data.language == "es" then
             Lang.current = data.language
         end
     end
-
-    return applied
+    return true
 end
 
 local function loadConfig()
@@ -180,14 +172,13 @@ local function loadConfig()
     return applyLoadedConfig(data)
 end
 
--- Aplicar valores cargados a la UI (llamado después de crear la UI)
 local function refreshUIFromConfig()
     for name, ref in pairs(Config.uiRefs) do
         if type(ref) == "table" and type(ref.set) == "function" then
             if name == "speedValue" then ref.set(State.speedValue) end
             if name == "jumpValue" then ref.set(State.jumpValue) end
             if name == "flySpeed" then ref.set(State.flySpeed) end
-            if name == "autoHitRange" then ref.set(AutoHit.range) end
+            if name == "autoHitRange" and AutoHit then ref.set(AutoHit.range) end
             if name == "speedTimerValue" then ref.set(State.speedTimerValue) end
             if name == "speedStopDuration" then ref.set(State.speedStopDuration) end
         end
@@ -446,7 +437,7 @@ end
 -- AUTO HIT
 ----------------------------------------------------------------------
 
-local AutoHit = {
+AutoHit = {
     token = 0,
     npcs = {},
     lastScan = 0,
@@ -474,25 +465,20 @@ local function autoHitFire(tool, npcRoot)
     local root = getRoot()
     if not char or not root or not tool or not npcRoot then return end
     if tool.Parent ~= char then return end
-
     local handle = tool:FindFirstChild("Handle")
     if not handle or not handle:IsA("BasePart") then
         pcall(function() tool:Activate() end)
         return
     end
-
     local origCF = handle.CFrame
     local origAnchored = handle.Anchored
     local origCanCollide = handle.CanCollide
-
     pcall(function()
         handle.Anchored = true
         handle.CanCollide = false
         handle.CFrame = CFrame.new(npcRoot.Position)
     end)
-
     pcall(function() tool:Activate() end)
-
     pcall(function()
         if typeof(firetouchinterest) == "function" then
             firetouchinterest(handle, npcRoot, 0)
@@ -500,9 +486,7 @@ local function autoHitFire(tool, npcRoot)
             firetouchinterest(handle, npcRoot, 1)
         end
     end)
-
     task.wait(0.12)
-
     if handle and handle.Parent then
         pcall(function()
             handle.CFrame = origCF
@@ -516,17 +500,12 @@ function AutoHit.start()
     AutoHit.token += 1
     local myToken = AutoHit.token
     AutoHit.lastScan = 0
-
     task.spawn(function()
         while AutoHit.token == myToken and State.autoHitOn do
-            if os.clock() - AutoHit.lastScan > 1 then
-                pcall(autoHitScan)
-            end
-
+            if os.clock() - AutoHit.lastScan > 1 then pcall(autoHitScan) end
             local char = getChar()
             local root = getRoot()
             local tool = char and char:FindFirstChildOfClass("Tool")
-
             if root and tool and tool.Parent == char then
                 local now = os.clock()
                 if now - AutoHit.lastHit >= AutoHit.cooldown then
@@ -542,7 +521,6 @@ function AutoHit.start()
                             end
                         end
                     end
-
                     if bestHum then
                         local npcRoot = bestHum.Parent:FindFirstChild("HumanoidRootPart")
                         if npcRoot then
@@ -552,12 +530,10 @@ function AutoHit.start()
                     end
                 end
             end
-
             task.wait(0.05)
         end
     end)
 end
-
 function AutoHit.stop()
     AutoHit.token += 1
     table.clear(AutoHit.npcs)
@@ -568,12 +544,7 @@ end
 -- TIEMPO DE CARGA
 ----------------------------------------------------------------------
 
-local FastLoad = {
-    conns = {},
-    token = 0,
-    origPrompt = setmetatable({}, {__mode = "k"}),
-    origTweenCreate = nil,
-}
+local FastLoad = {conns = {}, token = 0, origPrompt = setmetatable({}, {__mode = "k"}), origTweenCreate = nil}
 
 local function fastLoadLoop(myToken)
     task.spawn(function()
@@ -604,7 +575,6 @@ function FastLoad.start()
     FastLoad.token += 1
     local myToken = FastLoad.token
     fastLoadLoop(myToken)
-
     local ok, pps = pcall(function() return game:GetService("ProximityPromptService") end)
     if ok and pps then
         local c = pps.PromptShown:Connect(function(prompt)
@@ -620,7 +590,6 @@ function FastLoad.start()
         end)
         table.insert(FastLoad.conns, c)
     end
-
     if not FastLoad.origTweenCreate then
         FastLoad.origTweenCreate = TweenService.Create
         local origCreate = TweenService.Create
@@ -636,18 +605,14 @@ end
 
 function FastLoad.stop()
     FastLoad.token += 1
-    for _, c in ipairs(FastLoad.conns) do
-        pcall(function() c:Disconnect() end)
-    end
+    for _, c in ipairs(FastLoad.conns) do pcall(function() c:Disconnect() end) end
     table.clear(FastLoad.conns)
-
     for prompt, orig in pairs(FastLoad.origPrompt) do
         if prompt and prompt.Parent then
             pcall(function() prompt.HoldDuration = orig end)
         end
     end
     table.clear(FastLoad.origPrompt)
-
     if FastLoad.origTweenCreate then
         TweenService.Create = FastLoad.origTweenCreate
         FastLoad.origTweenCreate = nil
@@ -655,7 +620,7 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS (estricto workspace + SPAM)
+-- CÓDIGOS (estricto workspace + SPAM 0.10s)
 ----------------------------------------------------------------------
 
 local Codes = {
@@ -694,7 +659,6 @@ end
 local function codeScan()
     local list = {}
     local seen = {}
-
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
             local code = ((d.ObjectText or "") .. " " .. (d.ActionText or "")):match("%d%d%d%d%d%d")
@@ -714,14 +678,12 @@ local function codeScan()
             end
         end
     end
-
     Codes.found = list
     return list
 end
 
 local function tryRedeemCode(code)
     local redeemed = false
-
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     if pg then
         for _, d in ipairs(pg:GetDescendants()) do
@@ -744,7 +706,6 @@ local function tryRedeemCode(code)
             end
         end
     end
-
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("ProximityPrompt") and promptMatchesCode(d) then
             pcall(function()
@@ -754,18 +715,14 @@ local function tryRedeemCode(code)
             end)
         end
     end
-
     local copy = setclipboard or toclipboard
     if copy then pcall(copy, code) end
-
     return redeemed
 end
 
--- SPAM: bucle que busca y canjea códigos automáticamente
 function Codes.startSpam(onUpdate)
     Codes.spamToken += 1
     local myToken = Codes.spamToken
-
     task.spawn(function()
         while Codes.spamToken == myToken and State.spamOn do
             local ok, list = pcall(codeScan)
@@ -776,11 +733,11 @@ function Codes.startSpam(onUpdate)
                         Codes.redeemed[item.code] = true
                         pcall(tryRedeemCode, item.code)
                         if onUpdate then pcall(onUpdate, item.code) end
-                        task.wait(0.35)
+                        task.wait(0.05)
                     end
                 end
             end
-            task.wait(1.5)
+            task.wait(0.10) -- SPAM cada 0.10s
         end
     end)
 end
@@ -793,19 +750,12 @@ end
 -- COORDENADAS
 ----------------------------------------------------------------------
 
-local Coords = {
-    conn = nil,
-    label = nil,
-    frame = nil,
-    setter = nil,
-    token = 0,
-}
+local Coords = {conn = nil, label = nil, frame = nil, setter = nil, token = 0}
 
 function Coords.start(setter)
     Coords.token += 1
     local myToken = Coords.token
     Coords.setter = setter
-
     if not Coords.frame then
         local frame = Instance.new("Frame")
         frame.Name = "FH_CoordsHUD"
@@ -841,7 +791,6 @@ function Coords.start(setter)
         Coords.frame = frame
         Coords.label = lbl
     end
-
     if Coords.conn then Coords.conn:Disconnect() end
     Coords.conn = RunService.Heartbeat:Connect(function()
         if Coords.token ~= myToken or not State.coordsOn then return end
@@ -850,28 +799,20 @@ function Coords.start(setter)
         local p = root.Position
         local text = string.format("📍 (%.0f, %.0f, %.0f)", p.X, p.Y, p.Z)
         if Coords.label then Coords.label.Text = text end
-        if Coords.setter then
-            pcall(Coords.setter, text:gsub("📍 ", ""))
-        end
+        if Coords.setter then pcall(Coords.setter, text:gsub("📍 ", "")) end
     end)
 end
 
 function Coords.stop()
     Coords.token += 1
-    if Coords.conn then
-        Coords.conn:Disconnect()
-        Coords.conn = nil
-    end
-    if Coords.frame then
-        Coords.frame:Destroy()
-        Coords.frame = nil
-    end
+    if Coords.conn then Coords.conn:Disconnect() Coords.conn = nil end
+    if Coords.frame then Coords.frame:Destroy() Coords.frame = nil end
     Coords.label = nil
     Coords.setter = nil
 end
 
 ----------------------------------------------------------------------
--- PALETA Y HELPERS
+-- PALETA
 ----------------------------------------------------------------------
 
 local BLACK = Color3.fromRGB(0, 0, 0)
@@ -978,7 +919,7 @@ end
 -- IDIOMA
 ----------------------------------------------------------------------
 
-local Lang = {
+Lang = {
     current = "es",
     file = "FortalezaHub_idioma.txt",
     listeners = {},
@@ -1084,10 +1025,14 @@ local Lang = {
         ["SPAM ACTIVO"] = "SPAM ACTIVE",
         ["Detener SPAM"] = "Stop SPAM",
         ["Canjeados: %d"] = "Redeemed: %d",
-        ["Guardado hace %d s"] = "Saved %d s ago",
         ["Estado"] = "Status",
         ["Esperando..."] = "Waiting...",
         ["Listo"] = "Ready",
+        ["Desplegar pestaña"] = "Expand tab",
+        ["Activado"] = "Enabled",
+        ["Desactivado"] = "Disabled",
+        ["Abrir"] = "Open",
+        ["Cerrar"] = "Close",
     },
 }
 
@@ -1137,9 +1082,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 do
     local ok = pcall(function() gui.Parent = getGuiParent() end)
-    if not ok or not gui.Parent then
-        gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-    end
+    if not ok or not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 end
 
 local root = Instance.new("Frame")
@@ -1352,6 +1295,7 @@ local rows = {}
 local rowOrder = 0
 local currentTab = "PRINCIPAL"
 local tabButtons = {}
+local tabExpanded = {}
 
 local noResults = Instance.new("TextLabel")
 noResults.BackgroundTransparency = 1
@@ -1373,6 +1317,11 @@ local function refresh()
             if visible then matches += 1 end
         else
             visible = r.tab == currentTab
+            if visible and r.isToggleHeader then
+                -- El header siempre visible
+            elseif visible and tabExpanded[currentTab] == false then
+                visible = false
+            end
         end
         r.frame.Visible = visible
     end
@@ -1384,11 +1333,17 @@ local function refresh()
     scroll.CanvasPosition = Vector2.zero
 end
 
-local function registerRow(frame, tab, key, noSearch)
+local function registerRow(frame, tab, key, noSearch, isToggleHeader)
     rowOrder += 1
     frame.LayoutOrder = rowOrder
     frame.Parent = scroll
-    table.insert(rows, {frame = frame, tab = tab, key = string.lower(key or ""), noSearch = noSearch or false})
+    table.insert(rows, {
+        frame = frame,
+        tab = tab,
+        key = string.lower(key or ""),
+        noSearch = noSearch or false,
+        isToggleHeader = isToggleHeader or false,
+    })
 end
 
 local function makeRow(height)
@@ -1409,6 +1364,106 @@ end
 local function isMove(input)
     return input.UserInputType == Enum.UserInputType.Touch
         or input.UserInputType == Enum.UserInputType.MouseMovement
+end
+
+----------------------------------------------------------------------
+-- BOTÓN "DESPLEGAR PESTAÑA" POR PESTAÑA
+----------------------------------------------------------------------
+
+local tabColorMap = {
+    PRINCIPAL = RED_TOP,
+    FARMEO = Color3.fromRGB(100, 220, 180),
+    PVP = Color3.fromRGB(255, 80, 80),
+    UTILIDAD = Color3.fromRGB(255, 140, 60),
+    DISCORD = Color3.fromRGB(150, 110, 255),
+    ADMIN = Color3.fromRGB(255, 60, 60),
+    VIP = Color3.fromRGB(255, 220, 90),
+    CONFIG = Color3.fromRGB(90, 160, 255),
+    TPS = Color3.fromRGB(255, 130, 200),
+}
+
+local function addExpandTabButton(tab, title)
+    tabExpanded[tab] = true
+    local row = makeRow(56)
+
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(0, 4, 1, -12)
+    accent.Position = UDim2.fromOffset(0, 6)
+    accent.BackgroundColor3 = tabColorMap[tab] or RED_TOP
+    accent.BorderSizePixel = 0
+    accent.Parent = row
+    applyCorner(accent, 2)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(14, 0)
+    label.Size = UDim2.new(1, -150, 1, 0)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    Lang.bind(function() label.Text = T(title) end)
+    styleText(label, 16, false, TEXT_MAIN, FONT)
+    label.Parent = row
+
+    -- Chip estado (Activado / Desactivado)
+    local stateChip = Instance.new("Frame")
+    stateChip.AnchorPoint = Vector2.new(1, 0.5)
+    stateChip.Position = UDim2.new(1, -8, 0.5, -12)
+    stateChip.Size = UDim2.fromOffset(90, 20)
+    stateChip.BackgroundColor3 = GREEN_BOT
+    stateChip.BorderSizePixel = 0
+    stateChip.Parent = row
+    applyCorner(stateChip, 10)
+    applyStroke(stateChip, 1, BORDER, 0.4)
+
+    local stateLbl = Instance.new("TextLabel")
+    stateLbl.BackgroundTransparency = 1
+    stateLbl.Size = UDim2.fromScale(1, 1)
+    stateLbl.TextXAlignment = Enum.TextXAlignment.Center
+    Lang.bind(function() stateLbl.Text = T("Activado") end)
+    styleText(stateLbl, 10, true, TEXT_MAIN, FONT)
+    stateLbl.Parent = stateChip
+
+    -- Botón con icono
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.AutoButtonColor = false
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 43, 55)
+    toggleBtn.BorderSizePixel = 0
+    toggleBtn.AnchorPoint = Vector2.new(1, 0.5)
+    toggleBtn.Position = UDim2.new(1, -8, 0.5, 12)
+    toggleBtn.Size = UDim2.fromOffset(90, 22)
+    toggleBtn.Text = "▼"
+    styleText(toggleBtn, 12, false, TEXT_MAIN)
+    toggleBtn.Parent = row
+    applyCorner(toggleBtn, 6)
+    applyStroke(toggleBtn, 1, BORDER, 0.5)
+    toggleBtn.MouseEnter:Connect(function() tween(toggleBtn, 0.12, {BackgroundColor3 = Color3.fromRGB(70, 75, 95)}) end)
+    toggleBtn.MouseLeave:Connect(function() tween(toggleBtn, 0.12, {BackgroundColor3 = Color3.fromRGB(40, 43, 55)}) end)
+
+    local function applyState(expanded)
+        tabExpanded[tab] = expanded
+
+        if expanded then
+            toggleBtn.Text = "▼"
+            stateChip.BackgroundColor3 = GREEN_BOT
+            stateLbl.Text = T("Activado")
+        else
+            toggleBtn.Text = "▶"
+            stateChip.BackgroundColor3 = RED_BOT
+            stateLbl.Text = T("Desactivado")
+        end
+
+        for _, r in ipairs(rows) do
+            if r.tab == tab and not r.isToggleHeader then
+                r.frame.Visible = expanded
+            end
+        end
+    end
+
+    toggleBtn.Activated:Connect(function()
+        applyState(not tabExpanded[tab])
+    end)
+
+    registerRow(row, tab, "Desplegar pestaña expand tab " .. tab, true, true)
+    return row
 end
 
 ----------------------------------------------------------------------
@@ -1619,7 +1674,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- PESTAÑAS LATERALES (texto más grande)
+-- PESTAÑAS LATERALES
 ----------------------------------------------------------------------
 
 local function selectTab(tab)
@@ -1629,7 +1684,6 @@ end
 
 local function addTabButton(tab, emoji, text, x, y)
     local col = TAB_COLORS[tab] or TAB_COLORS.PRINCIPAL
-
     local btn = Instance.new("TextButton")
     btn.Name = "Tab_" .. tab
     btn.AutoButtonColor = false
@@ -1856,7 +1910,7 @@ local rarityNames = {
     {key = "divino", label = "Divino"},
 }
 
-local ESPPets = {
+ESPPets = {
     conn = nil,
     entries = {},
     folder = nil,
@@ -1997,10 +2051,7 @@ local petCache = {list = {}, time = 0}
 
 local function petsDiscover(force)
     local now = os.clock()
-    if not force and now - petCache.time < 2.5 then
-        return petCache.list
-    end
-
+    if not force and now - petCache.time < 2.5 then return petCache.list end
     local myChar = getChar()
     local candidates = {}
     local function addFrom(instance)
@@ -2066,31 +2117,19 @@ local function petsDiscover(force)
     for model in pairs(result) do
         local parent = model.Parent
         while parent do
-            if result[parent] then
-                result[model] = nil
-                break
-            end
+            if result[parent] then result[model] = nil break end
             parent = parent.Parent
         end
     end
-
     petCache.list = result
     petCache.time = now
     return result
 end
 
-local TP_BASE_WORDS = {
-    base = true, bases = true, plot = true, plots = true,
-    slot = true, slots = true, home = true, casa = true,
-}
-local TP_OWNER_KEYS = {
-    owner = true, ownerid = true, ownername = true, userid = true, player = true,
-}
+local TP_BASE_WORDS = { base = true, bases = true, plot = true, plots = true, slot = true, slots = true, home = true, casa = true }
+local TP_OWNER_KEYS = { owner = true, ownerid = true, ownername = true, userid = true, player = true }
 local TP_PROMPT_BUY = { "compr", "buy", "purchase", "adquir" }
-local TP_PROMPT_STEAL = {
-    "robar", "steal", "coger", "recog", "take", "grab",
-    "collect", "saquear", "loot", "pillar", "hurtar",
-}
+local TP_PROMPT_STEAL = { "robar", "steal", "coger", "recog", "take", "grab", "collect", "saquear", "loot", "pillar", "hurtar" }
 
 local function tpPromptText(prompt)
     local a = string.lower(prompt.ActionText or "")
@@ -2147,9 +2186,7 @@ end
 local function espPetsIsAllowed(model)
     if ESPPets.onlyShop and not tpIsShopPet(model) then return false end
     local q = ESPPets.searchQuery
-    if q ~= "" and not string.lower(model.Name):find(q, 1, true) then
-        return false
-    end
+    if q ~= "" and not string.lower(model.Name):find(q, 1, true) then return false end
     local rarity = espPetsGetRarity(model)
     if rarity then return ESPPets.filters[rarity] == true end
     for _, info in ipairs(rarityNames) do
@@ -2170,14 +2207,12 @@ local function espPetsCreate(model, prompt)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
     bb.Enabled = true
     bb.Parent = ESPPets.folder
-
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
     nameLbl.Size = UDim2.new(1, 0, 0, 24)
     nameLbl.Text = "🐾 " .. model.Name
     styleText(nameLbl, 16, true)
     nameLbl.Parent = bb
-
     local distLbl = Instance.new("TextLabel")
     distLbl.BackgroundTransparency = 1
     distLbl.Position = UDim2.fromOffset(0, 24)
@@ -2185,7 +2220,6 @@ local function espPetsCreate(model, prompt)
     distLbl.Text = "Calculando..."
     styleText(distLbl, 13, true)
     distLbl.Parent = bb
-
     ESPPets.entries[model] = {gui = bb, name = nameLbl, dist = distLbl, prompt = prompt, part = part}
 end
 
@@ -2200,14 +2234,10 @@ local function espPetsScan()
     if not ESPPets.folder then return end
     local found = petsDiscover()
     for model in pairs(found) do
-        if not ESPPets.entries[model] and espPetsIsAllowed(model) then
-            espPetsCreate(model, nil)
-        end
+        if not ESPPets.entries[model] and espPetsIsAllowed(model) then espPetsCreate(model, nil) end
     end
     for model in pairs(ESPPets.entries) do
-        if not found[model] or not model.Parent or not espPetsIsAllowed(model) then
-            espPetsRemove(model)
-        end
+        if not found[model] or not model.Parent or not espPetsIsAllowed(model) then espPetsRemove(model) end
     end
 end
 
@@ -2219,13 +2249,9 @@ local function espPetsUpdate()
             espPetsRemove(model)
         else
             local part = espPetsGetPart(model)
-            if not part then
-                espPetsRemove(model)
+            if not part then espPetsRemove(model)
             else
-                if entry.part ~= part then
-                    entry.part = part
-                    entry.gui.Adornee = part
-                end
+                if entry.part ~= part then entry.part = part entry.gui.Adornee = part end
                 local distance = (part.Position - myRoot.Position).Magnitude
                 entry.name.Text = "🐾 " .. model.Name
                 entry.dist.Text = string.format("%d studs", math.floor(distance + 0.5))
@@ -2244,14 +2270,8 @@ function ESPPets.start()
     ESPPets.conn = RunService.Heartbeat:Connect(function(dt)
         ESPPets.acc += dt
         ESPPets.scanAcc += dt
-        if ESPPets.scanAcc >= 2 then
-            ESPPets.scanAcc = 0
-            pcall(espPetsScan)
-        end
-        if ESPPets.acc >= 0.1 then
-            ESPPets.acc = 0
-            pcall(espPetsUpdate)
-        end
+        if ESPPets.scanAcc >= 2 then ESPPets.scanAcc = 0 pcall(espPetsScan) end
+        if ESPPets.acc >= 0.1 then ESPPets.acc = 0 pcall(espPetsUpdate) end
     end)
     pcall(espPetsScan)
 end
@@ -2574,20 +2594,15 @@ local function tpCollect()
     return list
 end
 
-local TPFilters = {}
+TPFilters = {}
 for _, info in ipairs(rarityNames) do TPFilters[info.key] = true end
-
-local TPVariantFilters = {
-    normal = true, oro = true, diamante = true,
-}
+TPVariantFilters = { normal = true, oro = true, diamante = true }
 
 local TPSearchQuery = ""
 
 local function tpPasses(e)
     if not TPVariantFilters[e.variant] then return false end
-    if TPSearchQuery ~= "" and not string.lower(e.name):find(TPSearchQuery, 1, true) then
-        return false
-    end
+    if TPSearchQuery ~= "" and not string.lower(e.name):find(TPSearchQuery, 1, true) then return false end
     if e.rarityKey then return TPFilters[e.rarityKey] == true end
     for _, info in ipairs(rarityNames) do
         if not TPFilters[info.key] then return false end
@@ -2805,9 +2820,7 @@ local function addTPPetsRow()
     variantLabel.Parent = variantRow
 
     local variantOrder = {"normal", "oro", "diamante"}
-    local variantNames = {
-        normal = "Normal", oro = "Oro", diamante = "Diamante",
-    }
+    local variantNames = { normal = "Normal", oro = "Oro", diamante = "Diamante" }
     for i, vkey in ipairs(variantOrder) do
         local b = Instance.new("TextButton")
         b.AutoButtonColor = false
@@ -2996,7 +3009,7 @@ local function addTPPetsRow()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS UI (con SPAM)
+-- CÓDIGOS UI
 ----------------------------------------------------------------------
 
 local function addCodesRow()
@@ -3171,7 +3184,6 @@ local function addCodesRow()
     local function setSpam(value)
         spamOn = value and true or false
         State.spamOn = spamOn
-
         if spamOn then
             spamBtn.Text = T("Detener SPAM")
             spamBtn.BackgroundColor3 = Color3.fromRGB(40, 100, 60)
@@ -3350,7 +3362,7 @@ local function addLanguageRow()
 end
 
 ----------------------------------------------------------------------
--- GUARDAR CONFIGURACIÓN ROW
+-- GUARDAR CONFIGURACIÓN
 ----------------------------------------------------------------------
 
 local function addSaveConfigRow()
@@ -3717,7 +3729,6 @@ local function addSpeedHackRowWithTimer()
     local SUB_HEIGHT = 16 + 6 + 40 + 6 + 58 + 6 + 58
     local ROW_HEADER = 46
     local ROW_PAD = 8
-
     local speedOn = false
 
     local function updateVisibility()
@@ -3863,12 +3874,11 @@ local function addCoordsRow()
 end
 
 ----------------------------------------------------------------------
--- PRINCIPAL (DASHBOARD)
+-- PRINCIPAL
 ----------------------------------------------------------------------
 
 local function addPrincipalDashboard()
     local startTime = os.clock()
-
     local container = Instance.new("Frame")
     container.Name = "Dashboard"
     container.BackgroundTransparency = 1
@@ -3882,7 +3892,6 @@ local function addPrincipalDashboard()
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = container
 
-    -- Cabecera
     local headerRow = Instance.new("Frame")
     headerRow.Size = UDim2.new(1, 0, 0, 40)
     headerRow.BackgroundTransparency = 1
@@ -3936,7 +3945,6 @@ local function addPrincipalDashboard()
         end
     end)
 
-    -- Welcome
     local welcome = Instance.new("Frame")
     welcome.Size = UDim2.new(1, 0, 0, 88)
     welcome.BackgroundColor3 = Color3.fromRGB(24, 20, 36)
@@ -4015,7 +4023,6 @@ local function addPrincipalDashboard()
     makeBadge(EXECUTOR, Color3.fromRGB(40, 100, 60), 86, math.max(60, #EXECUTOR * 8 + 16))
     makeBadge("v" .. VERSION, Color3.fromRGB(120, 60, 40), 86 + math.max(60, #EXECUTOR * 8 + 16) + 4, 50)
 
-    -- Discord
     local discordCard = Instance.new("Frame")
     discordCard.Size = UDim2.new(1, 0, 0, 60)
     discordCard.BackgroundColor3 = Color3.fromRGB(24, 20, 36)
@@ -4072,7 +4079,6 @@ local function addPrincipalDashboard()
         end)
     end)
 
-    -- Quick actions
     local quickRow = Instance.new("Frame")
     quickRow.Size = UDim2.new(1, 0, 0, 44)
     quickRow.BackgroundTransparency = 1
@@ -4107,7 +4113,6 @@ local function addPrincipalDashboard()
         pcall(function() ts:Teleport(game.PlaceId, LocalPlayer) end)
     end)
 
-    -- SESSION PANEL
     local session = Instance.new("Frame")
     session.Size = UDim2.new(1, 0, 0, 240)
     session.BackgroundColor3 = Color3.fromRGB(18, 16, 26)
@@ -4207,7 +4212,6 @@ local function addPrincipalDashboard()
             local mins = math.floor(elapsed / 60)
             local secs = elapsed % 60
             valTime.Text = string.format("%dm %ds", mins, secs)
-
             local hum = getHumanoid()
             local root = getRoot()
             if hum and root then
@@ -4224,12 +4228,10 @@ local function addPrincipalDashboard()
             pcall(function()
                 valPing.Text = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000)) .. " ms"
             end)
-
             task.wait(1)
         end
     end)
 
-    -- NOVEDADES
     local whatsNew = Instance.new("Frame")
     whatsNew.Size = UDim2.new(1, 0, 0, 0)
     whatsNew.BackgroundColor3 = Color3.fromRGB(18, 16, 26)
@@ -4262,10 +4264,11 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · SPAM de códigos", detail = "Nuevo botón SPAM en Códigos que escanea y canjea automáticamente cada 1.5s."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Guardar configuración REAL", detail = "Guarda sliders, filtros e idioma en JSON. Al reiniciar el script se carga automáticamente y aplica a la UI."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Idioma 100% traducido", detail = "Añadidas todas las cadenas nuevas al diccionario EN."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · Nomenclatura semántica", detail = "VERSION ahora sigue MAJOR.MINOR.PATCH (v1.5.0)."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.1 · Guardar config arreglado", detail = "Se corrigió el error 'collect' al guardar. Ahora guarda sliders, filtros e idioma en JSON."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.1 · SPAM cada 0.10s", detail = "El bucle SPAM ahora canjea cada 0.10s en lugar de 1.5s."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.1 · Desplegar pestaña", detail = "Nuevo botón al inicio de cada pestaña para colapsar/desplegar solo esa pestaña."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · SPAM de códigos", detail = "Botón SPAM en Códigos que escanea y canjea automáticamente."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Guardar configuración", detail = "Guarda sliders, filtros e idioma en JSON. Al reiniciar se carga."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -4357,15 +4360,11 @@ end
 local function teleportToCoords(x, y, z)
     local char = getChar()
     local root = getRoot()
-    if not char or not root then
-        return false
-    end
+    if not char or not root then return false end
     local target = Vector3.new(x, y, z)
     root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
-    local ok = pcall(function()
-        char:PivotTo(CFrame.new(target))
-    end)
+    local ok = pcall(function() char:PivotTo(CFrame.new(target)) end)
     if not ok then
         local rot = root.CFrame - root.CFrame.Position
         root.CFrame = CFrame.new(target) * rot
@@ -4445,9 +4444,7 @@ local function addTPCard(icon, name, coords, accent, alias)
     btn.Activated:Connect(function()
         local ok = teleportToCoords(coords[1], coords[2], coords[3])
         btn.Text = ok and "✓" or "✕"
-        task.delay(1.2, function()
-            btn.Text = "IR"
-        end)
+        task.delay(1.2, function() btn.Text = "IR" end)
     end)
 
     registerRow(card, "TPS", name .. " " .. (alias or ""))
@@ -4457,9 +4454,14 @@ end
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
+-- Botones "Desplegar pestaña" al inicio de cada pestaña
+addExpandTabButton("PRINCIPAL", "PRINCIPAL")
 addPrincipalDashboard()
+
+addExpandTabButton("FARMEO", "FARMEO")
 addPlaceholder("FARMEO", "🌾 FARMEO")
 
+addExpandTabButton("PVP", "PVP")
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
     State.goodOn = on
     if on then Good.start() else Good.stop() end
@@ -4472,6 +4474,7 @@ addSliderRow("PVP", "Rango Auto Hit", "range rango alcance autohit", 5, 9999, Au
     AutoHit.range = v
 end, 0, "autoHitRange")
 
+addExpandTabButton("UTILIDAD", "UTILIDAD")
 addToggleRow("UTILIDAD", "Noclip", "atravesar", function(on)
     State.noclipOn = on
     if on then Noclip.start() else Noclip.stop() end
@@ -4505,19 +4508,24 @@ end)
 addESPPetsRow()
 addCoordsRow()
 
+addExpandTabButton("DISCORD", "DISCORD")
+addDiscordRow()
+
+addExpandTabButton("ADMIN", "ADMIN")
 addTPPetsRow()
 addCodesRow()
 
+addExpandTabButton("VIP", "VIP")
 addToggleRow("VIP", "Tiempo de Carga", "loading time fast load skip skip timer", function(on)
     State.fastLoadOn = on
     if on then FastLoad.start() else FastLoad.stop() end
 end)
 
+addExpandTabButton("CONFIG", "CONFIG")
 addLanguageRow()
 addSaveConfigRow()
-addDiscordRow()
 
--- TP's
+addExpandTabButton("TPS", "TP's")
 addTPCard("❄️", "Nieve", {-34, 5, 1567}, Color3.fromRGB(140, 220, 255), "nieve snow bioma")
 addTPCard("🍄", "Setas", {-58, 12, 1954}, Color3.fromRGB(255, 120, 120), "setas mushroom bioma")
 addTPCard("👹", "Demonio", {-912, 246, 2989}, Color3.fromRGB(255, 60, 60), "demonio demon bioma")
@@ -4526,7 +4534,7 @@ addTPCard("🦖", "Prehistoria", {-89, 10, 4479}, Color3.fromRGB(255, 200, 90), 
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
 
--- Cargar configuración guardada al iniciar y refrescar UI
+-- Cargar configuración guardada
 pcall(function()
     if loadConfig() then
         refreshUIFromConfig()
@@ -4551,9 +4559,7 @@ local panelPositionBeforeMinimize = panel.Position
 
 local function setMinimized(value)
     minimized = value
-    if minimized then
-        panelPositionBeforeMinimize = panel.Position
-    end
+    if minimized then panelPositionBeforeMinimize = panel.Position end
     for _, item in ipairs(bodyItems) do item.Visible = not minimized end
     iconBtn.Visible = minimized
     if minimized then
@@ -4792,31 +4798,19 @@ local function playLoadingScreen()
 
     local STEPS = 20
     for i = 1, STEPS do
-        if not gui.Parent then
-            overlay:Destroy()
-            return
-        end
+        if not gui.Parent then overlay:Destroy() return end
         local a = i / STEPS
         tween(fill, 0.05, {Size = UDim2.new(a, 0, 1, 0)})
         pct.Text = math.floor(a * 100) .. "%"
-        if a >= 1 then
-            status.Text = T("¡Listo!")
-        elseif a >= 0.6 then
-            status.Text = T("Preparando funciones...")
-        else
-            status.Text = T("Cargando recursos...")
-        end
+        if a >= 1 then status.Text = T("¡Listo!")
+        elseif a >= 0.6 then status.Text = T("Preparando funciones...")
+        else status.Text = T("Cargando recursos...") end
         task.wait(0.05)
     end
 
     task.wait(0.1)
-    if not gui.Parent then
-        overlay:Destroy()
-        return
-    end
-
+    if not gui.Parent then overlay:Destroy() return end
     overlay:Destroy()
-
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 360))
     uiScale.Scale = target * 0.85
@@ -4835,10 +4829,7 @@ end)
 
 task.delay(4, function()
     local old = gui:FindFirstChild("Loading")
-    if old then
-        old:Destroy()
-        root.Visible = true
-    end
+    if old then old:Destroy() root.Visible = true end
 end)
 
 selectTab("PRINCIPAL")
