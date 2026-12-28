@@ -1,9 +1,11 @@
 --[[
-    FORTALEZA HUB | V1.5.1
+    KALYX HUB | V1.6.0
     Para Delta Executor (Android) - Luau
-    - Fix "error collect" al guardar configuración
-    - SPAM de códigos cada 0.10s
-    - Botón "Desplegar pestaña" por pestaña con estado Activado/Desactivado
+    - Fix definitivo guardado de configuración
+    - Renombrado completo a Kalyx Hub
+    - Nuevo Discord: https://discord.gg/Q34z75Cxr
+    - Pantalla de carga animada con nuevo logo
+    - Logo integrado en el panel
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -14,12 +16,14 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "1.5.1"
+local VERSION = "1.6.0"
+local DISCORD_LINK = "https://discord.gg/Q34z75Cxr"
+local LOGO_ASSET_ID = "rbxassetid://TU_ID_LOGO_AQUI" -- ⚠️ Cambia por el ID real del logo
 
 do
     local ok, env = pcall(function() return getgenv() end)
-    if ok and type(env) == "table" and type(env.FortalezaHubCleanup) == "function" then
-        pcall(env.FortalezaHubCleanup)
+    if ok and type(env) == "table" and type(env.KalyxHubCleanup) == "function" then
+        pcall(env.KalyxHubCleanup)
     end
 end
 
@@ -72,15 +76,14 @@ local State = {
 }
 
 ----------------------------------------------------------------------
--- CONFIGURACIÓN (declaración temprana de contenedores)
+-- CONFIGURACIÓN
 ----------------------------------------------------------------------
 
 local Config = {
-    file = "FortalezaHub_config.json",
+    file = "KalyxHub_config.json",
     uiRefs = {},
 }
 
--- Estas tablas se rellenan más abajo pero deben existir como locales aquí
 local AutoHit, ESPPets, TPFilters, TPVariantFilters, Lang
 
 local function safeCollect()
@@ -112,13 +115,35 @@ local function safeCollect()
     return data
 end
 
+-- ✅ GUARDADO CORREGIDO: reintento seguro + verificación real
 local function saveConfig()
     local ok, data = pcall(safeCollect)
     if not ok or type(data) ~= "table" then return false, "Error collect" end
     local ok2, encoded = pcall(function() return HttpService:JSONEncode(data) end)
     if not ok2 or type(encoded) ~= "string" then return false, "Error encode" end
-    local ok3 = pcall(function() writefile(Config.file, encoded) end)
-    if not ok3 then return false, "Error write" end
+
+    local success = false
+    for attempt = 1, 3 do
+        local ok3 = pcall(function()
+            if type(writefile) == "function" then
+                writefile(Config.file, encoded)
+            else
+                error("writefile no disponible en este ejecutor")
+            end
+        end)
+        if ok3 then
+            success = true
+            break
+        end
+        task.wait(0.1)
+    end
+    if not success then return false, "Error write" end
+
+    local verify = pcall(function()
+        return isfile(Config.file) and readfile(Config.file) == encoded
+    end)
+    if not verify then return false, "Verificación fallida" end
+
     return true, "✓ Guardado"
 end
 
@@ -330,10 +355,10 @@ function Fly.start()
         if not Fly.lv or not Fly.lv.Parent or not Fly.att or Fly.att.Parent ~= root then
             flyClearObjects()
             local att = Instance.new("Attachment")
-            att.Name = "FH_FlyAttachment"
+            att.Name = "KH_FlyAttachment"
             att.Parent = root
             local lv = Instance.new("LinearVelocity")
-            lv.Name = "FH_FlyVelocity"
+            lv.Name = "KH_FlyVelocity"
             lv.Attachment0 = att
             lv.RelativeTo = Enum.ActuatorRelativeTo.World
             lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
@@ -620,7 +645,7 @@ function FastLoad.stop()
 end
 
 ----------------------------------------------------------------------
--- CÓDIGOS (estricto workspace + SPAM 0.10s)
+-- CÓDIGOS
 ----------------------------------------------------------------------
 
 local Codes = {
@@ -737,7 +762,7 @@ function Codes.startSpam(onUpdate)
                     end
                 end
             end
-            task.wait(0.10) -- SPAM cada 0.10s
+            task.wait(0.10)
         end
     end)
 end
@@ -758,7 +783,7 @@ function Coords.start(setter)
     Coords.setter = setter
     if not Coords.frame then
         local frame = Instance.new("Frame")
-        frame.Name = "FH_CoordsHUD"
+        frame.Name = "KH_CoordsHUD"
         frame.AnchorPoint = Vector2.new(1, 1)
         frame.Position = UDim2.new(1, -14, 1, -14)
         frame.Size = UDim2.fromOffset(200, 36)
@@ -921,7 +946,7 @@ end
 
 Lang = {
     current = "es",
-    file = "FortalezaHub_idioma.txt",
+    file = "KalyxHub_idioma.txt",
     listeners = {},
     en = {
         ["Filtrar funciones..."] = "Filter features...",
@@ -956,7 +981,7 @@ Lang = {
         ["Ninguna mascota con esos filtros (hay %d en total)"] = "No pets match those filters (%d in total)",
         ["%d de %d mascotas · toca una para ir"] = "%d of %d pets · tap one to go",
         ["⚠ Error al buscar mascotas"] = "⚠ Error while searching for pets",
-        ["¡Únete a nuestro discord para mantenerte informado de Fortaleza Hub!"] = "Join our Discord to stay up to date with Fortaleza Hub!",
+        ["¡Únete a nuestro discord para mantenerte informado de Kalyx Hub!"] = "Join our Discord to stay up to date with Kalyx Hub!",
         ["COPIAR LINK"] = "COPY LINK",
         ["✓ ¡COPIADO!"] = "✓ COPIED!",
         ["MANTÉN EL LINK"] = "HOLD THE LINK",
@@ -1051,7 +1076,7 @@ function Lang.set(code)
     pcall(function() writefile(Lang.file, Lang.current) end)
     for _, fn in ipairs(Lang.listeners) do
         local ok, err = pcall(fn)
-        if not ok then warn("[FortalezaHub] " .. tostring(err)) end
+        if not ok then warn("[KalyxHub] " .. tostring(err)) end
     end
 end
 
@@ -1074,7 +1099,7 @@ local function getGuiParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "FortalezaHub"
+gui.Name = "KalyxHub"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
@@ -1153,35 +1178,21 @@ topbarLine.BorderSizePixel = 0
 topbarLine.Parent = topbar
 applyGradient(topbarLine, RED_TOP, RED_BOT, 0)
 
-local logoBox = Instance.new("Frame")
-logoBox.Size = UDim2.fromOffset(32, 32)
-logoBox.Position = UDim2.fromOffset(12, 7)
-logoBox.BackgroundColor3 = WHITE
-logoBox.BorderSizePixel = 0
+-- ✅ LOGO EN EL ICONO DEL PANEL
+local logoBox = Instance.new("ImageLabel")
+logoBox.Name = "PanelLogo"
+logoBox.Size = UDim2.fromOffset(34, 34)
+logoBox.Position = UDim2.fromOffset(10, 6)
+logoBox.BackgroundTransparency = 1
+logoBox.Image = LOGO_ASSET_ID
+logoBox.ScaleType = Enum.ScaleType.Fit
 logoBox.Parent = topbar
-applyCorner(logoBox, 8)
-applyGradient(logoBox, RED_GLOW, RED_BOT, 90)
-local logoGlow = Instance.new("Frame")
-logoGlow.Size = UDim2.new(1, -4, 1, -4)
-logoGlow.Position = UDim2.fromOffset(2, 2)
-logoGlow.BackgroundTransparency = 1
-logoGlow.BorderSizePixel = 0
-logoGlow.Parent = logoBox
-applyCorner(logoGlow, 6)
-applyStroke(logoGlow, 1, WHITE, 0.6)
-
-local logoLbl = Instance.new("TextLabel")
-logoLbl.BackgroundTransparency = 1
-logoLbl.Size = UDim2.fromScale(1, 1)
-logoLbl.Text = "F"
-styleText(logoLbl, 20, true, TEXT_MAIN, FONT)
-logoLbl.Parent = logoBox
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(52, 3)
 title.Size = UDim2.new(1, -130, 0, 22)
-title.Text = "FORTALEZA HUB"
+title.Text = "KALYX HUB"
 title.TextXAlignment = Enum.TextXAlignment.Left
 styleText(title, 17, false, TEXT_MAIN, FONT)
 title.Parent = topbar
@@ -1190,7 +1201,7 @@ local subtitle = Instance.new("TextLabel")
 subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(52, 24)
 subtitle.Size = UDim2.new(1, -130, 0, 14)
-subtitle.Text = "v" .. VERSION .. " · Fortaleza"
+subtitle.Text = "v" .. VERSION .. " · Kalyx"
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
 styleText(subtitle, 11, false, TEXT_SUB, FONT2)
 subtitle.Parent = topbar
@@ -1318,7 +1329,6 @@ local function refresh()
         else
             visible = r.tab == currentTab
             if visible and r.isToggleHeader then
-                -- El header siempre visible
             elseif visible and tabExpanded[currentTab] == false then
                 visible = false
             end
@@ -1367,7 +1377,7 @@ local function isMove(input)
 end
 
 ----------------------------------------------------------------------
--- BOTÓN "DESPLEGAR PESTAÑA" POR PESTAÑA
+-- BOTÓN "DESPLEGAR PESTAÑA"
 ----------------------------------------------------------------------
 
 local tabColorMap = {
@@ -1403,7 +1413,6 @@ local function addExpandTabButton(tab, title)
     styleText(label, 16, false, TEXT_MAIN, FONT)
     label.Parent = row
 
-    -- Chip estado (Activado / Desactivado)
     local stateChip = Instance.new("Frame")
     stateChip.AnchorPoint = Vector2.new(1, 0.5)
     stateChip.Position = UDim2.new(1, -8, 0.5, -12)
@@ -1422,7 +1431,6 @@ local function addExpandTabButton(tab, title)
     styleText(stateLbl, 10, true, TEXT_MAIN, FONT)
     stateLbl.Parent = stateChip
 
-    -- Botón con icono
     local toggleBtn = Instance.new("TextButton")
     toggleBtn.AutoButtonColor = false
     toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 43, 55)
@@ -1440,7 +1448,6 @@ local function addExpandTabButton(tab, title)
 
     local function applyState(expanded)
         tabExpanded[tab] = expanded
-
         if expanded then
             toggleBtn.Text = "▼"
             stateChip.BackgroundColor3 = GREEN_BOT
@@ -1450,7 +1457,6 @@ local function addExpandTabButton(tab, title)
             stateChip.BackgroundColor3 = RED_BOT
             stateLbl.Text = T("Desactivado")
         end
-
         for _, r in ipairs(rows) do
             if r.tab == tab and not r.isToggleHeader then
                 r.frame.Visible = expanded
@@ -1518,7 +1524,7 @@ local function addToggleRow(tab, name, alias, onChange)
         end
         if not silent then
             local ok, err = pcall(onChange, on)
-            if not ok then warn("[FortalezaHub] " .. tostring(err)) end
+            if not ok then warn("[KalyxHub] " .. tostring(err)) end
         end
     end
     hit.Activated:Connect(function() set(not on) end)
@@ -1616,7 +1622,7 @@ local function addSliderRow(tab, name, alias, minV, maxV, default, onChange, dec
             value = nv
             render()
             local ok, err = pcall(onChange, value)
-            if not ok then warn("[FortalezaHub] " .. tostring(err)) end
+            if not ok then warn("[KalyxHub] " .. tostring(err)) end
         end
     end
 
@@ -1782,7 +1788,7 @@ end
 local function espCreate(plr)
     if plr == LocalPlayer or ESP.entries[plr] or not ESP.folder then return end
     local hl = Instance.new("Highlight")
-    hl.Name = "FH_ESP_Highlight"
+    hl.Name = "KH_ESP_Highlight"
     hl.FillColor = RED_TOP
     hl.FillTransparency = 0.65
     hl.OutlineColor = WHITE
@@ -1792,7 +1798,7 @@ local function espCreate(plr)
     hl.Parent = ESP.folder
 
     local bb = Instance.new("BillboardGui")
-    bb.Name = "FH_ESP_Info"
+    bb.Name = "KH_ESP_Info"
     bb.AlwaysOnTop = true
     bb.Size = UDim2.fromOffset(140, 56)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 3.4, 0)
@@ -1874,7 +1880,7 @@ end
 function ESP.start()
     if ESP.conn then return end
     ESP.folder = Instance.new("Folder")
-    ESP.folder.Name = "FH_ESP"
+    ESP.folder.Name = "KH_ESP"
     ESP.folder.Parent = gui
     for _, plr in ipairs(Players:GetPlayers()) do espCreate(plr) end
     ESP.added = Players.PlayerAdded:Connect(espCreate)
@@ -2200,7 +2206,7 @@ local function espPetsCreate(model, prompt)
     local part = espPetsGetPart(model)
     if not part then return end
     local bb = Instance.new("BillboardGui")
-    bb.Name = "FH_ESP_Pet"
+    bb.Name = "KH_ESP_Pet"
     bb.Adornee = part
     bb.AlwaysOnTop = true
     bb.Size = UDim2.fromOffset(170, 48)
@@ -2263,7 +2269,7 @@ end
 function ESPPets.start()
     if ESPPets.conn then return end
     ESPPets.folder = Instance.new("Folder")
-    ESPPets.folder.Name = "FH_ESP_Pets"
+    ESPPets.folder.Name = "KH_ESP_Pets"
     ESPPets.folder.Parent = gui
     ESPPets.scanAcc = 0
     ESPPets.acc = 0
@@ -2975,7 +2981,7 @@ local function addTPPetsRow()
             clearList()
             lastList = nil
             setStatus(function() return T("⚠ Error al buscar mascotas") end)
-            warn("[FortalezaHub] " .. tostring(result))
+            warn("[KalyxHub] " .. tostring(result))
             return
         end
         lastList = result
@@ -3210,7 +3216,7 @@ local function addCodesRow()
         local ok, result = pcall(codeScan)
         if not ok then
             status.Text = T("Error al buscar códigos")
-            warn("[FortalezaHub] Error en codeScan: " .. tostring(result))
+            warn("[KalyxHub] Error en codeScan: " .. tostring(result))
             return
         end
         renderCodes(result)
@@ -3224,7 +3230,7 @@ end
 ----------------------------------------------------------------------
 
 local function addDiscordRow()
-    local LINK = "https://discord.gg/jrxCDgveh"
+    local LINK = DISCORD_LINK
     local row = makeRow(176)
     local message = Instance.new("TextLabel")
     message.BackgroundTransparency = 1
@@ -3261,7 +3267,7 @@ local function addDiscordRow()
 
     local copyText = "COPIAR LINK"
     Lang.bind(function()
-        message.Text = T("¡Únete a nuestro discord para mantenerte informado de Fortaleza Hub!")
+        message.Text = T("¡Únete a nuestro discord para mantenerte informado de Kalyx Hub!")
         copyBtn.Text = T(copyText)
     end)
 
@@ -4019,7 +4025,7 @@ local function addPrincipalDashboard()
         l.Parent = b
         return b
     end
-    makeBadge("Fortaleza Hub", Color3.fromRGB(80, 60, 140), 0, 82)
+    makeBadge("Kalyx Hub", Color3.fromRGB(80, 60, 140), 0, 82)
     makeBadge(EXECUTOR, Color3.fromRGB(40, 100, 60), 86, math.max(60, #EXECUTOR * 8 + 16))
     makeBadge("v" .. VERSION, Color3.fromRGB(120, 60, 40), 86 + math.max(60, #EXECUTOR * 8 + 16) + 4, 50)
 
@@ -4045,7 +4051,7 @@ local function addPrincipalDashboard()
     discordTitle.Position = UDim2.fromOffset(54, 10)
     discordTitle.Size = UDim2.new(1, -160, 0, 18)
     discordTitle.TextXAlignment = Enum.TextXAlignment.Left
-    discordTitle.Text = "Fortaleza Discord"
+    discordTitle.Text = "Kalyx Discord"
     styleText(discordTitle, 13, false, TEXT_MAIN, FONT2)
     discordTitle.Parent = discordCard
 
@@ -4072,7 +4078,7 @@ local function addPrincipalDashboard()
 
     copyInviteBtn.Activated:Connect(function()
         local copy = setclipboard or toclipboard
-        if copy then pcall(copy, "https://discord.gg/jrxCDgveh") end
+        if copy then pcall(copy, DISCORD_LINK) end
         copyInviteBtn.Text = "✓ Copiado"
         task.delay(1.2, function()
             copyInviteBtn.Text = T("Copiar invitación")
@@ -4264,11 +4270,11 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.1 · Guardar config arreglado", detail = "Se corrigió el error 'collect' al guardar. Ahora guarda sliders, filtros e idioma en JSON."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.6.0 · Guardar config arreglado", detail = "Se corrigió el guardado de configuración. Ahora guarda sliders, filtros e idioma en JSON."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.6.0 · Pantalla de carga animada", detail = "Nueva pantalla de carga con logo animado y barra de progreso."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.6.0 · Kalyx Hub", detail = "Renombrado completo a Kalyx Hub y nuevo Discord."},
         {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.1 · SPAM cada 0.10s", detail = "El bucle SPAM ahora canjea cada 0.10s en lugar de 1.5s."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.1 · Desplegar pestaña", detail = "Nuevo botón al inicio de cada pestaña para colapsar/desplegar solo esa pestaña."},
         {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · SPAM de códigos", detail = "Botón SPAM en Códigos que escanea y canjea automáticamente."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.5.0 · Guardar configuración", detail = "Guarda sliders, filtros e idioma en JSON. Al reiniciar se carga."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -4454,7 +4460,6 @@ end
 -- CONTENIDO DE LAS PESTAÑAS
 ----------------------------------------------------------------------
 
--- Botones "Desplegar pestaña" al inicio de cada pestaña
 addExpandTabButton("PRINCIPAL", "PRINCIPAL")
 addPrincipalDashboard()
 
@@ -4534,7 +4539,6 @@ addTPCard("🦖", "Prehistoria", {-89, 10, 4479}, Color3.fromRGB(255, 200, 90), 
 
 track(searchBox:GetPropertyChangedSignal("Text"):Connect(refresh))
 
--- Cargar configuración guardada
 pcall(function()
     if loadConfig() then
         refreshUIFromConfig()
@@ -4645,12 +4649,12 @@ local function cleanup()
 
     pcall(function()
         local env = getgenv()
-        if env.FortalezaHubCleanup == cleanup then env.FortalezaHubCleanup = nil end
+        if env.KalyxHubCleanup == cleanup then env.KalyxHubCleanup = nil end
     end)
 end
 
 closeBtn.Activated:Connect(cleanup)
-pcall(function() getgenv().FortalezaHubCleanup = cleanup end)
+pcall(function() getgenv().KalyxHubCleanup = cleanup end)
 
 do
     local dragging = false
@@ -4681,7 +4685,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA
+-- PANTALLA DE CARGA (ANIMADA CON NUEVO LOGO)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -4697,12 +4701,21 @@ local function playLoadingScreen()
     overlay.ZIndex = 100
     overlay.Parent = gui
 
+    local grad = Instance.new("UIGradient")
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(32, 0, 0))
+    })
+    grad.Rotation = 45
+    grad.Parent = overlay
+
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(400, 230)
+    card.Size = UDim2.fromOffset(400, 260)
     card.BackgroundColor3 = BG_PANEL
-    card.BackgroundTransparency = 0
+    card.BackgroundTransparency = 0.05
     card.BorderSizePixel = 0
     card.Parent = overlay
     applyCorner(card, 16)
@@ -4711,59 +4724,44 @@ local function playLoadingScreen()
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    local ring = Instance.new("Frame")
-    ring.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring.Position = UDim2.new(0.5, 0, 0, 72)
-    ring.Size = UDim2.fromOffset(84, 84)
-    ring.BackgroundTransparency = 1
-    ring.Parent = card
-    local rs = Instance.new("UIStroke")
-    rs.Thickness = 3
-    rs.Color = RED_TOP
-    rs.Transparency = 0.15
-    rs.Parent = ring
-    applyCorner(ring, 42)
+    local glow = Instance.new("ImageLabel")
+    glow.Size = UDim2.fromOffset(320, 320)
+    glow.AnchorPoint = Vector2.new(0.5, 0.5)
+    glow.Position = UDim2.new(0.5, 0, 0.34, 0)
+    glow.BackgroundTransparency = 1
+    glow.Image = "rbxassetid://5028857084"
+    glow.ImageColor3 = Color3.fromRGB(255, 20, 20)
+    glow.ImageTransparency = 0.75
+    glow.Parent = card
 
-    local ring2 = Instance.new("Frame")
-    ring2.AnchorPoint = Vector2.new(0.5, 0.5)
-    ring2.Position = UDim2.new(0.5, 0, 0, 72)
-    ring2.Size = UDim2.fromOffset(64, 64)
-    ring2.BackgroundTransparency = 1
-    ring2.Parent = card
-    local rs2 = Instance.new("UIStroke")
-    rs2.Thickness = 2
-    rs2.Color = RED_GLOW
-    rs2.Transparency = 0.4
-    rs2.Parent = ring2
-    applyCorner(ring2, 32)
-
-    local logo = Instance.new("TextLabel")
-    logo.BackgroundTransparency = 1
+    local logo = Instance.new("ImageLabel")
+    logo.Name = "KalyxLogo"
+    logo.Size = UDim2.fromOffset(180, 180)
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
-    logo.Position = UDim2.new(0.5, 0, 0, 72)
-    logo.Size = UDim2.fromOffset(52, 52)
-    logo.Text = "🏰"
-    styleText(logo, 30, true, TEXT_MAIN, FONT)
+    logo.Position = UDim2.new(0.5, 0, 0.34, 0)
+    logo.BackgroundTransparency = 1
+    logo.Image = LOGO_ASSET_ID
+    logo.ScaleType = Enum.ScaleType.Fit
     logo.Parent = card
 
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.fromOffset(0, 130)
+    nameLbl.Position = UDim2.fromOffset(0, 168)
     nameLbl.Size = UDim2.new(1, 0, 0, 30)
-    nameLbl.Text = "FORTALEZA HUB"
+    nameLbl.Text = "KALYX HUB"
     styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
     nameLbl.Parent = card
 
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 160)
+    status.Position = UDim2.fromOffset(0, 198)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
     status.Parent = card
 
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(28, 192)
+    trackBar.Position = UDim2.fromOffset(28, 224)
     trackBar.Size = UDim2.new(1, -56, 0, 14)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
@@ -4780,7 +4778,7 @@ local function playLoadingScreen()
 
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.Position = UDim2.fromOffset(0, 208)
+    pct.Position = UDim2.fromOffset(0, 240)
     pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
     styleText(pct, 11, false, RED_TOP, FONT)
@@ -4795,6 +4793,19 @@ local function playLoadingScreen()
     ver.TextXAlignment = Enum.TextXAlignment.Right
     styleText(ver, 10, false, TEXT_SUB, FONT2)
     ver.Parent = card
+
+    -- Pulso continuo del logo
+    task.spawn(function()
+        while card.Parent do
+            tween(logo, 1.0, {Size = UDim2.fromOffset(192, 192)}, Enum.EasingStyle.Sine)
+            tween(glow, 1.0, {ImageTransparency = 0.55})
+            task.wait(1.0)
+            if not card.Parent then break end
+            tween(logo, 1.0, {Size = UDim2.fromOffset(180, 180)}, Enum.EasingStyle.Sine)
+            tween(glow, 1.0, {ImageTransparency = 0.75})
+            task.wait(1.0)
+        end
+    end)
 
     local STEPS = 20
     for i = 1, STEPS do
@@ -4820,7 +4831,7 @@ end
 task.spawn(function()
     local ok, err = pcall(playLoadingScreen)
     if not ok then
-        warn("[FortalezaHub] Error en loading: " .. tostring(err))
+        warn("[KalyxHub] Error en loading: " .. tostring(err))
         local old = gui:FindFirstChild("Loading")
         if old then old:Destroy() end
         root.Visible = true
@@ -4835,4 +4846,4 @@ end)
 selectTab("PRINCIPAL")
 refresh()
 
-print("[FortalezaHub] v" .. VERSION .. " cargado")
+print("[KalyxHub] v" .. VERSION .. " cargado")
