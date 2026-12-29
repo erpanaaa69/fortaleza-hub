@@ -1,11 +1,14 @@
 --[[
-    KALYX HUB | V1.6.0
+    KALYX HUB | V1.7.0
     Para Delta Executor (Android) - Luau
-    - Fix definitivo guardado de configuración
+    - Pantalla de carga futurista con cielo estrellado + logo
+    - Fondo del panel con cielo estrellado
+    - Icono minimizado con logo
+    - Anti AFK (30s - 5min) en Utilidad
+    - Auto Cash (15s - 10min) en Farmeo
+    - Fix guardado de configuración
     - Renombrado completo a Kalyx Hub
     - Nuevo Discord: https://discord.gg/Q34z75Cxr
-    - Pantalla de carga animada con nuevo logo
-    - Logo integrado en el panel
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -16,7 +19,7 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "1.6.0"
+local VERSION = "1.7.0"
 local DISCORD_LINK = "https://discord.gg/Q34z75Cxr"
 local LOGO_ASSET_ID = "rbxassetid://TU_ID_LOGO_AQUI" -- ⚠️ Cambia por el ID real del logo
 
@@ -73,6 +76,10 @@ local State = {
     fastLoadOn = false,
     coordsOn = false,
     spamOn = false,
+    antiAfkOn = false,
+    antiAfkInterval = 60,
+    autoCashOn = false,
+    autoCashInterval = 60,
 }
 
 ----------------------------------------------------------------------
@@ -93,6 +100,8 @@ local function safeCollect()
     data.flySpeed = State.flySpeed
     data.speedTimerValue = State.speedTimerValue
     data.speedStopDuration = State.speedStopDuration
+    data.antiAfkInterval = State.antiAfkInterval
+    data.autoCashInterval = State.autoCashInterval
     if AutoHit and type(AutoHit.range) == "number" then
         data.autoHitRange = AutoHit.range
     end
@@ -115,7 +124,6 @@ local function safeCollect()
     return data
 end
 
--- ✅ GUARDADO CORREGIDO: reintento seguro + verificación real
 local function saveConfig()
     local ok, data = pcall(safeCollect)
     if not ok or type(data) ~= "table" then return false, "Error collect" end
@@ -154,6 +162,8 @@ local function applyLoadedConfig(data)
     if type(data.flySpeed) == "number" then State.flySpeed = data.flySpeed end
     if type(data.speedTimerValue) == "number" then State.speedTimerValue = data.speedTimerValue end
     if type(data.speedStopDuration) == "number" then State.speedStopDuration = data.speedStopDuration end
+    if type(data.antiAfkInterval) == "number" then State.antiAfkInterval = data.antiAfkInterval end
+    if type(data.autoCashInterval) == "number" then State.autoCashInterval = data.autoCashInterval end
     if AutoHit and type(data.autoHitRange) == "number" then AutoHit.range = data.autoHitRange end
     if ESPPets then
         if type(data.espPetsOnlyShop) == "boolean" then ESPPets.onlyShop = data.espPetsOnlyShop end
@@ -206,6 +216,8 @@ local function refreshUIFromConfig()
             if name == "autoHitRange" and AutoHit then ref.set(AutoHit.range) end
             if name == "speedTimerValue" then ref.set(State.speedTimerValue) end
             if name == "speedStopDuration" then ref.set(State.speedStopDuration) end
+            if name == "antiAfkInterval" then ref.set(State.antiAfkInterval) end
+            if name == "autoCashInterval" then ref.set(State.autoCashInterval) end
         end
     end
 end
@@ -456,6 +468,150 @@ function Good.stop()
         if part.Parent then part.Anchored = true end
     end
     Good.anchoredChanged = {}
+end
+
+----------------------------------------------------------------------
+-- ANTI AFK
+----------------------------------------------------------------------
+
+local AntiAFK = {token = 0, active = false}
+function AntiAFK.start()
+    AntiAFK.token += 1
+    local myToken = AntiAFK.token
+    if AntiAFK.active then return end
+    AntiAFK.active = true
+    task.spawn(function()
+        while AntiAFK.token == myToken and State.antiAfkOn do
+            task.wait(State.antiAfkInterval)
+            if AntiAFK.token ~= myToken or not State.antiAfkOn then break end
+            local hum = getHumanoid()
+            local root = getRoot()
+            local char = getChar()
+            if hum and root and char and hum.Health > 0 then
+                -- Salto ligero
+                pcall(function()
+                    hum.Jump = true
+                end)
+                -- Rotación ligera para evitar inactividad
+                task.wait(0.15)
+                pcall(function()
+                    local cf = root.CFrame
+                    root.CFrame = cf * CFrame.Angles(0, math.rad(35), 0)
+                end)
+                -- Movimiento lateral aleatorio
+                task.wait(0.1)
+                pcall(function()
+                    local dir = Vector3.new(math.random(-2, 2), 0, math.random(-2, 2))
+                    if dir.Magnitude > 0 then
+                        root.AssemblyLinearVelocity = dir.Unit * 12
+                    end
+                end)
+            end
+        end
+        AntiAFK.active = false
+    end)
+end
+function AntiAFK.stop()
+    AntiAFK.token += 1
+    AntiAFK.active = false
+end
+
+----------------------------------------------------------------------
+-- AUTO CASH
+----------------------------------------------------------------------
+
+local AutoCash = {token = 0, active = false, lastScan = 0, cashItems = {}}
+
+local CASH_NAME_WORDS = {
+    "cash", "money", "dinero", "coins", "coin", "moneda", "billete",
+    "dollar", "dollars", "efectivo", "pago", "recompensa", "reward",
+    "collect", "recolectar", "pickup", "gema", "gem", "gemas"
+}
+
+local function isCashObject(obj)
+    if not obj or not obj.Parent then return false end
+    local name = string.lower(obj.Name)
+    for _, w in ipairs(CASH_NAME_WORDS) do
+        if name:find(w, 1, true) then return true end
+    end
+    if obj:IsA("ProximityPrompt") then
+        local t = string.lower((obj.ActionText or "") .. " " .. (obj.ObjectText or ""))
+        for _, w in ipairs(CASH_NAME_WORDS) do
+            if t:find(w, 1, true) then return true end
+        end
+    end
+    return false
+end
+
+local function autoCashScan()
+    local list = {}
+    local myRoot = getRoot()
+    if not myRoot then return list end
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("ProximityPrompt") and isCashObject(d) then
+            local parent = d.Parent
+            if parent and parent:IsA("BasePart") then
+                local dist = (parent.Position - myRoot.Position).Magnitude
+                if dist <= 200 then
+                    table.insert(list, {prompt = d, part = parent, dist = dist})
+                end
+            end
+        elseif d:IsA("BasePart") and isCashObject(d) then
+            local dist = (d.Position - myRoot.Position).Magnitude
+            if dist <= 200 then
+                table.insert(list, {part = d, dist = dist})
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    return list
+end
+
+local function autoCashCollect()
+    local list = autoCashScan()
+    local collected = 0
+    for _, item in ipairs(list) do
+        if item.prompt then
+            pcall(function()
+                if typeof(fireproximityprompt) == "function" then
+                    fireproximityprompt(item.prompt)
+                end
+            end)
+            collected += 1
+            task.wait(0.05)
+        elseif item.part then
+            local root = getRoot()
+            if root then
+                pcall(function()
+                    local orig = root.CFrame
+                    root.CFrame = CFrame.new(item.part.Position + Vector3.new(0, 3, 0))
+                    task.wait(0.08)
+                    root.CFrame = orig
+                end)
+                collected += 1
+            end
+        end
+    end
+    return collected
+end
+
+function AutoCash.start()
+    AutoCash.token += 1
+    local myToken = AutoCash.token
+    if AutoCash.active then return end
+    AutoCash.active = true
+    task.spawn(function()
+        while AutoCash.token == myToken and State.autoCashOn do
+            task.wait(State.autoCashInterval)
+            if AutoCash.token ~= myToken or not State.autoCashOn then break end
+            pcall(autoCashCollect)
+        end
+        AutoCash.active = false
+    end)
+end
+function AutoCash.stop()
+    AutoCash.token += 1
+    AutoCash.active = false
 end
 
 ----------------------------------------------------------------------
@@ -1058,6 +1214,10 @@ Lang = {
         ["Desactivado"] = "Disabled",
         ["Abrir"] = "Open",
         ["Cerrar"] = "Close",
+        ["Anti AFK"] = "Anti AFK",
+        ["Auto Cash"] = "Auto Cash",
+        ["Intervalo Anti AFK"] = "Anti AFK Interval",
+        ["Intervalo Auto Cash"] = "Auto Cash Interval",
     },
 }
 
@@ -1143,6 +1303,70 @@ panel.Parent = root
 applyCorner(panel, 12)
 applyStroke(panel, 1.5, RED_BOT, 0.35)
 
+-- 🌌 FONDO ESTRELLADO DEL PANEL
+do
+    local spaceBg = Instance.new("Frame")
+    spaceBg.Name = "SpaceBg"
+    spaceBg.Size = UDim2.fromScale(1, 1)
+    spaceBg.BackgroundColor3 = Color3.fromRGB(5, 5, 12)
+    spaceBg.BackgroundTransparency = 0.05
+    spaceBg.BorderSizePixel = 0
+    spaceBg.ZIndex = 0
+    spaceBg.Parent = panel
+    applyCorner(spaceBg, 12)
+
+    local spaceGrad = Instance.new("UIGradient")
+    spaceGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 0, 5)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(5, 5, 12)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 0, 8))
+    })
+    spaceGrad.Rotation = 45
+    spaceGrad.Parent = spaceBg
+
+    -- Nebulosa roja
+    local nebula = Instance.new("ImageLabel")
+    nebula.Size = UDim2.fromScale(1.2, 1.2)
+    nebula.Position = UDim2.fromScale(-0.1, -0.1)
+    nebula.BackgroundTransparency = 1
+    nebula.Image = "rbxassetid://5028857084"
+    nebula.ImageColor3 = Color3.fromRGB(255, 25, 25)
+    nebula.ImageTransparency = 0.7
+    nebula.ZIndex = 1
+    nebula.Parent = spaceBg
+
+    -- Estrellas
+    local starCount = 40
+    for i = 1, starCount do
+        local star = Instance.new("Frame")
+        local size = math.random(1, 3)
+        star.Size = UDim2.fromOffset(size, size)
+        star.Position = UDim2.fromScale(math.random(), math.random())
+        star.BackgroundColor3 = i % 5 == 0 and Color3.fromRGB(255, 180, 180) or Color3.fromRGB(255, 255, 255)
+        star.BackgroundTransparency = math.random(0, 40) / 100
+        star.BorderSizePixel = 0
+        star.ZIndex = 2
+        star.Parent = spaceBg
+        applyCorner(star, size)
+
+        -- Parpadeo
+        task.spawn(function()
+            while spaceBg.Parent do
+                task.wait(math.random(1, 3))
+                if not spaceBg.Parent then break end
+                tween(star, 0.6, {BackgroundTransparency = math.random(30, 80) / 100})
+                task.wait(0.6)
+                if not spaceBg.Parent then break end
+                tween(star, 0.6, {BackgroundTransparency = math.random(0, 40) / 100})
+            end
+        end)
+    end
+
+    -- Asegurar que el contenido quede encima
+    panelGlow.ZIndex = 3
+    panelInner.ZIndex = 3
+end
+
 local panelGlow = Instance.new("Frame")
 panelGlow.Size = UDim2.new(1, -2, 1, -2)
 panelGlow.Position = UDim2.fromOffset(1, 1)
@@ -1165,7 +1389,9 @@ local topbar = Instance.new("Frame")
 topbar.Name = "TopBar"
 topbar.Size = UDim2.new(1, 0, 0, BAR_H)
 topbar.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+topbar.BackgroundTransparency = 0.15
 topbar.BorderSizePixel = 0
+topbar.ZIndex = 5
 topbar.Parent = panel
 applyCorner(topbar, 12)
 applyGradient(topbar, Color3.fromRGB(65, 16, 20), Color3.fromRGB(20, 22, 30), 0)
@@ -1186,6 +1412,7 @@ logoBox.Position = UDim2.fromOffset(10, 6)
 logoBox.BackgroundTransparency = 1
 logoBox.Image = LOGO_ASSET_ID
 logoBox.ScaleType = Enum.ScaleType.Fit
+logoBox.ZIndex = 6
 logoBox.Parent = topbar
 
 local title = Instance.new("TextLabel")
@@ -1194,6 +1421,7 @@ title.Position = UDim2.fromOffset(52, 3)
 title.Size = UDim2.new(1, -130, 0, 22)
 title.Text = "KALYX HUB"
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 6
 styleText(title, 17, false, TEXT_MAIN, FONT)
 title.Parent = topbar
 
@@ -1203,6 +1431,7 @@ subtitle.Position = UDim2.fromOffset(52, 24)
 subtitle.Size = UDim2.new(1, -130, 0, 14)
 subtitle.Text = "v" .. VERSION .. " · Kalyx"
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.ZIndex = 6
 styleText(subtitle, 11, false, TEXT_SUB, FONT2)
 subtitle.Parent = topbar
 
@@ -1212,6 +1441,7 @@ onlineDot.Position = UDim2.new(1, -76, 0.5, 0)
 onlineDot.Size = UDim2.fromOffset(8, 8)
 onlineDot.BackgroundColor3 = GREEN_TOP
 onlineDot.BorderSizePixel = 0
+onlineDot.ZIndex = 6
 onlineDot.Parent = topbar
 applyCorner(onlineDot, 4)
 task.spawn(function()
@@ -1236,6 +1466,7 @@ local function makeWindowBtn(text, pos)
     btn.TextColor3 = TEXT_MAIN
     btn.Font = FONT
     btn.TextSize = 16
+    btn.ZIndex = 6
     btn.Parent = topbar
     applyCorner(btn, 7)
     applyStroke(btn, 1, BORDER, 0.4)
@@ -1295,6 +1526,7 @@ scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 scroll.ScrollBarThickness = 5
 scroll.ScrollBarImageColor3 = RED_TOP
 scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+scroll.ZIndex = 4
 scroll.Parent = panel
 
 local listLayout = Instance.new("UIListLayout")
@@ -1360,7 +1592,7 @@ local function makeRow(height)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -10, 0, height)
     row.BackgroundColor3 = BG_ROW
-    row.BackgroundTransparency = 0.05
+    row.BackgroundTransparency = 0.15
     row.BorderSizePixel = 0
     applyCorner(row, 9)
     applyStroke(row, 1, BORDER, 0.35)
@@ -1677,6 +1909,212 @@ local function addPlaceholder(tab, heading)
     styleText(s, 18, true, TEXT_SUB, FONT2)
     s.Parent = row
     registerRow(row, tab, "", true)
+end
+
+----------------------------------------------------------------------
+-- BOTONES CON SUB-OPCIONES (ANTI AFK / AUTO CASH)
+----------------------------------------------------------------------
+
+local function addToggleWithSliderRow(tab, name, alias, sliderLabel, minV, maxV, defaultSlider, configKey, onToggle, onChangeInterval)
+    local row = makeRow(46)
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.Size = UDim2.new(1, -10, 0, 46)
+
+    local header = Instance.new("Frame")
+    header.BackgroundTransparency = 1
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.LayoutOrder = 1
+    header.Parent = row
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.fromOffset(12, 0)
+    label.Size = UDim2.new(1, -100, 1, 0)
+    Lang.bind(function() label.Text = T(name) end)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    styleText(label, 14, false, TEXT_MAIN, FONT2)
+    label.Parent = header
+
+    local toggle = Instance.new("TextButton")
+    toggle.AutoButtonColor = false
+    toggle.BackgroundColor3 = OFF_COL
+    toggle.BorderSizePixel = 0
+    toggle.AnchorPoint = Vector2.new(1, 0.5)
+    toggle.Position = UDim2.new(1, -10, 0.5, 0)
+    toggle.Size = UDim2.fromOffset(46, 24)
+    toggle.Text = ""
+    toggle.Parent = header
+    applyCorner(toggle, 12)
+    applyStroke(toggle, 1, BORDER, 0.5)
+
+    local tKnob = Instance.new("Frame")
+    tKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+    tKnob.Position = UDim2.new(0, 12, 0.5, 0)
+    tKnob.Size = UDim2.fromOffset(18, 18)
+    tKnob.BackgroundColor3 = TEXT_MAIN
+    tKnob.BorderSizePixel = 0
+    tKnob.Parent = toggle
+    applyCorner(tKnob, 9)
+
+    local sub = Instance.new("Frame")
+    sub.Position = UDim2.fromOffset(8, 48)
+    sub.Size = UDim2.new(1, -16, 0, 0)
+    sub.BackgroundColor3 = BG_SUB
+    sub.BackgroundTransparency = 0.1
+    sub.BorderSizePixel = 0
+    sub.ClipsDescendants = true
+    sub.Visible = false
+    sub.LayoutOrder = 2
+    sub.Parent = row
+    applyCorner(sub, 8)
+    applyStroke(sub, 1, BORDER, 0.5)
+
+    local subLabel = Instance.new("TextLabel")
+    subLabel.BackgroundTransparency = 1
+    subLabel.Position = UDim2.fromOffset(10, 4)
+    subLabel.Size = UDim2.new(0.7, -10, 0, 18)
+    subLabel.TextXAlignment = Enum.TextXAlignment.Left
+    Lang.bind(function() subLabel.Text = T(sliderLabel) end)
+    styleText(subLabel, 11, false, TEXT_MAIN, FONT2)
+    subLabel.Parent = sub
+
+    local subValue = Instance.new("TextLabel")
+    subValue.BackgroundTransparency = 1
+    subValue.AnchorPoint = Vector2.new(1, 0)
+    subValue.Position = UDim2.new(1, -10, 0, 4)
+    subValue.Size = UDim2.new(0.3, 0, 0, 18)
+    subValue.TextXAlignment = Enum.TextXAlignment.Right
+    styleText(subValue, 12, false, RED_TOP, FONT)
+    subValue.Parent = sub
+
+    local sHit = Instance.new("TextButton")
+    sHit.Text = ""
+    sHit.AutoButtonColor = false
+    sHit.BackgroundTransparency = 1
+    sHit.Position = UDim2.new(0, 10, 0, 26)
+    sHit.Size = UDim2.new(1, -20, 0, 24)
+    sHit.Parent = sub
+
+    local sTrack = Instance.new("Frame")
+    sTrack.AnchorPoint = Vector2.new(0, 0.5)
+    sTrack.Position = UDim2.new(0, 0, 0.5, 0)
+    sTrack.Size = UDim2.new(1, 0, 0, 10)
+    sTrack.BackgroundColor3 = Color3.fromRGB(40, 43, 55)
+    sTrack.BorderSizePixel = 0
+    sTrack.Parent = sHit
+    applyCorner(sTrack, 5)
+
+    local sFill = Instance.new("Frame")
+    sFill.Size = UDim2.new(0, 0, 1, 0)
+    sFill.BackgroundColor3 = WHITE
+    sFill.BorderSizePixel = 0
+    sFill.Parent = sTrack
+    applyCorner(sFill, 5)
+    applyGradient(sFill, RED_TOP, RED_BOT, 0)
+
+    local sKnob = Instance.new("Frame")
+    sKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+    sKnob.Size = UDim2.fromOffset(14, 14)
+    sKnob.BackgroundColor3 = TEXT_MAIN
+    sKnob.BorderSizePixel = 0
+    sKnob.Parent = sHit
+    applyCorner(sKnob, 7)
+    applyStroke(sKnob, 2, RED_TOP, 0)
+
+    local sValue = defaultSlider
+    local function formatTime(v)
+        if v >= 60 then
+            return string.format("%dm %ds", math.floor(v / 60), math.floor(v % 60))
+        end
+        return string.format("%ds", math.floor(v))
+    end
+    local function renderS()
+        local a = (sValue - minV) / (maxV - minV)
+        sFill.Size = UDim2.new(a, 0, 1, 0)
+        sKnob.Position = UDim2.new(a, 0, 0.5, 0)
+        subValue.Text = formatTime(sValue)
+    end
+    renderS()
+
+    local function setFromX(x)
+        local w = sHit.AbsoluteSize.X
+        if w <= 0 then return end
+        local a = math.clamp((x - sHit.AbsolutePosition.X) / w, 0, 1)
+        local raw = minV + a * (maxV - minV)
+        local nv = math.floor(raw + 0.5)
+        if nv ~= sValue then
+            sValue = nv
+            renderS()
+            if onChangeInterval then pcall(onChangeInterval, nv) end
+        end
+    end
+    local sDragging = false
+    sHit.InputBegan:Connect(function(input)
+        if isPress(input) then
+            sDragging = true
+            scroll.ScrollingEnabled = false
+            setFromX(input.Position.X)
+        end
+    end)
+    track(UserInputService.InputChanged:Connect(function(input)
+        if sDragging and isMove(input) then setFromX(input.Position.X) end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if sDragging and isPress(input) then
+            sDragging = false
+            scroll.ScrollingEnabled = true
+        end
+    end))
+
+    if configKey then
+        Config.uiRefs[configKey] = {
+            set = function(v)
+                sValue = v
+                renderS()
+            end
+        }
+    end
+
+    local SUB_HEIGHT = 56
+    local ROW_HEADER = 46
+    local ROW_PAD = 8
+    local on = false
+
+    local function updateVisibility()
+        if on then
+            sub.Visible = true
+            sub.Size = UDim2.new(1, -16, 0, 0)
+            tween(sub, 0.24, {Size = UDim2.new(1, -16, 0, SUB_HEIGHT)})
+            tween(row, 0.24, {Size = UDim2.new(1, -10, 0, ROW_HEADER + ROW_PAD + SUB_HEIGHT)})
+        else
+            tween(sub, 0.2, {Size = UDim2.new(1, -16, 0, 0)})
+            local tw = tween(row, 0.22, {Size = UDim2.new(1, -10, 0, ROW_HEADER)})
+            tw.Completed:Connect(function()
+                if not on then sub.Visible = false end
+            end)
+        end
+    end
+
+    local function set(value, silent)
+        on = value and true or false
+        if on then
+            tween(toggle, 0.16, {BackgroundColor3 = GREEN_TOP})
+            tween(tKnob, 0.16, {Position = UDim2.new(1, -12, 0.5, 0)})
+        else
+            tween(toggle, 0.16, {BackgroundColor3 = OFF_COL})
+            tween(tKnob, 0.16, {Position = UDim2.new(0, 12, 0.5, 0)})
+        end
+        if not silent then
+            if onToggle then pcall(onToggle, on) end
+        end
+        updateVisibility()
+    end
+
+    toggle.Activated:Connect(function() set(not on) end)
+    set(false, true)
+
+    registerRow(row, tab, name .. " " .. (alias or ""))
+    return set
 end
 
 ----------------------------------------------------------------------
@@ -4270,11 +4708,10 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.6.0 · Guardar config arreglado", detail = "Se corrigió el guardado de configuración. Ahora guarda sliders, filtros e idioma en JSON."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.6.0 · Pantalla de carga animada", detail = "Nueva pantalla de carga con logo animado y barra de progreso."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.6.0 · Kalyx Hub", detail = "Renombrado completo a Kalyx Hub y nuevo Discord."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.1 · SPAM cada 0.10s", detail = "El bucle SPAM ahora canjea cada 0.10s en lugar de 1.5s."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.5.0 · SPAM de códigos", detail = "Botón SPAM en Códigos que escanea y canjea automáticamente."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.0 · Anti AFK + Auto Cash", detail = "Nuevos botones en Utilidad y Farmeo con sliders de intervalo."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Pantalla de carga futurista", detail = "Fondo estrellado animado con logo y barra de progreso."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Fondo estrellado del panel", detail = "El panel ahora tiene un cielo estrellado con nebulosa roja."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.6.0 · Guardar config arreglado", detail = "Se corrigió el guardado de configuración."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -4464,7 +4901,21 @@ addExpandTabButton("PRINCIPAL", "PRINCIPAL")
 addPrincipalDashboard()
 
 addExpandTabButton("FARMEO", "FARMEO")
-addPlaceholder("FARMEO", "🌾 FARMEO")
+addToggleWithSliderRow(
+    "FARMEO", "Auto Cash", "recolectar dinero mascotas cash",
+    "Intervalo Auto Cash", 15, 600, State.autoCashInterval, "autoCashInterval",
+    function(on)
+        State.autoCashOn = on
+        if on then AutoCash.start() else AutoCash.stop() end
+    end,
+    function(v)
+        State.autoCashInterval = v
+        if State.autoCashOn then
+            AutoCash.stop()
+            AutoCash.start()
+        end
+    end
+)
 
 addExpandTabButton("PVP", "PVP")
 addToggleRow("PVP", "Good Mode", "god vida", function(on)
@@ -4512,6 +4963,21 @@ addToggleRow("UTILIDAD", "ESP", "enemigos jugadores vida distancia", function(on
 end)
 addESPPetsRow()
 addCoordsRow()
+addToggleWithSliderRow(
+    "UTILIDAD", "Anti AFK", "afk inactivo anti afk mover",
+    "Intervalo Anti AFK", 30, 300, State.antiAfkInterval, "antiAfkInterval",
+    function(on)
+        State.antiAfkOn = on
+        if on then AntiAFK.start() else AntiAFK.stop() end
+    end,
+    function(v)
+        State.antiAfkInterval = v
+        if State.antiAfkOn then
+            AntiAFK.stop()
+            AntiAFK.start()
+        end
+    end
+)
 
 addExpandTabButton("DISCORD", "DISCORD")
 addDiscordRow()
@@ -4555,9 +5021,19 @@ for _, t in pairs(tabButtons) do
     table.insert(bodyItems, t.btn)
 end
 
-local iconBtn = makeRedButton(root, "🏰", UDim2.fromOffset(52, 46), UDim2.fromOffset(118, 0), 26)
+local iconBtn = Instance.new("ImageButton")
 iconBtn.Name = "MinimizedIcon"
+iconBtn.Size = UDim2.fromOffset(52, 46)
+iconBtn.Position = UDim2.fromOffset(118, 0)
+iconBtn.BackgroundColor3 = WHITE
+iconBtn.BorderSizePixel = 0
+iconBtn.Image = LOGO_ASSET_ID
+iconBtn.ScaleType = Enum.ScaleType.Fit
 iconBtn.Visible = false
+iconBtn.Parent = root
+applyCorner(iconBtn, 8)
+applyStroke(iconBtn, 1.5, BORDER, 0.4)
+applyGradient(iconBtn, RED_TOP, RED_BOT)
 
 local panelPositionBeforeMinimize = panel.Position
 
@@ -4627,6 +5103,8 @@ local function cleanup()
     State.fastLoadOn = false
     State.coordsOn = false
     State.spamOn = false
+    State.antiAfkOn = false
+    State.autoCashOn = false
 
     pcall(Good.stop)
     pcall(AutoHit.stop)
@@ -4641,6 +5119,8 @@ local function cleanup()
     pcall(FastLoad.stop)
     pcall(Coords.stop)
     pcall(Codes.stopSpam)
+    pcall(AntiAFK.stop)
+    pcall(AutoCash.stop)
 
     table.clear(Lang.listeners)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
@@ -4685,7 +5165,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA (ANIMADA CON NUEVO LOGO)
+-- PANTALLA DE CARGA FUTURISTA + CIELO ESTRELLADO
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -4694,120 +5174,184 @@ local function playLoadingScreen()
     local overlay = Instance.new("Frame")
     overlay.Name = "Loading"
     overlay.Size = UDim2.fromScale(1, 1)
-    overlay.BackgroundColor3 = BG_DEEP
+    overlay.BackgroundColor3 = Color3.fromRGB(3, 3, 10)
     overlay.BackgroundTransparency = 0
     overlay.BorderSizePixel = 0
     overlay.Active = true
     overlay.ZIndex = 100
     overlay.Parent = gui
 
-    local grad = Instance.new("UIGradient")
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 0, 0)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 0, 0)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(32, 0, 0))
+    local bgGrad = Instance.new("UIGradient")
+    bgGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 0, 5)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(3, 3, 10)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 0, 8))
     })
-    grad.Rotation = 45
-    grad.Parent = overlay
+    bgGrad.Rotation = 45
+    bgGrad.Parent = overlay
+
+    -- Nebulosa roja
+    local nebula = Instance.new("ImageLabel")
+    nebula.Size = UDim2.fromScale(1.3, 1.3)
+    nebula.Position = UDim2.fromScale(-0.15, -0.15)
+    nebula.BackgroundTransparency = 1
+    nebula.Image = "rbxassetid://5028857084"
+    nebula.ImageColor3 = Color3.fromRGB(255, 20, 20)
+    nebula.ImageTransparency = 0.65
+    nebula.ZIndex = 101
+    nebula.Parent = overlay
+
+    -- Estrellas animadas
+    for i = 1, 70 do
+        local star = Instance.new("Frame")
+        local size = math.random(1, 4)
+        star.Size = UDim2.fromOffset(size, size)
+        star.Position = UDim2.fromScale(math.random(), math.random())
+        star.BackgroundColor3 = i % 7 == 0 and Color3.fromRGB(255, 160, 160) or Color3.fromRGB(255, 255, 255)
+        star.BackgroundTransparency = math.random(0, 50) / 100
+        star.BorderSizePixel = 0
+        star.ZIndex = 102
+        star.Parent = overlay
+        applyCorner(star, size)
+
+        task.spawn(function()
+            while overlay.Parent do
+                task.wait(math.random(1, 3))
+                if not overlay.Parent then break end
+                tween(star, 0.6, {BackgroundTransparency = math.random(30, 85) / 100})
+                task.wait(0.6)
+                if not overlay.Parent then break end
+                tween(star, 0.6, {BackgroundTransparency = math.random(0, 50) / 100})
+            end
+        end)
+    end
+
+    -- Líneas futuristas
+    local scanLine = Instance.new("Frame")
+    scanLine.Size = UDim2.new(1, 0, 0, 2)
+    scanLine.Position = UDim2.fromScale(0, 0)
+    scanLine.BackgroundColor3 = RED_TOP
+    scanLine.BackgroundTransparency = 0.5
+    scanLine.BorderSizePixel = 0
+    scanLine.ZIndex = 103
+    scanLine.Parent = overlay
+    task.spawn(function()
+        while overlay.Parent do
+            scanLine.Position = UDim2.fromScale(0, 0)
+            tween(scanLine, 2.5, {Position = UDim2.fromScale(0, 1)})
+            task.wait(2.6)
+        end
+    end)
 
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(400, 260)
-    card.BackgroundColor3 = BG_PANEL
-    card.BackgroundTransparency = 0.05
+    card.Size = UDim2.fromOffset(420, 280)
+    card.BackgroundColor3 = Color3.fromRGB(8, 8, 16)
+    card.BackgroundTransparency = 0.15
     card.BorderSizePixel = 0
+    card.ZIndex = 104
     card.Parent = overlay
-    applyCorner(card, 16)
+    applyCorner(card, 18)
+    applyStroke(card, 2, RED_BOT, 0.3)
 
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
     local glow = Instance.new("ImageLabel")
-    glow.Size = UDim2.fromOffset(320, 320)
+    glow.Size = UDim2.fromOffset(340, 340)
     glow.AnchorPoint = Vector2.new(0.5, 0.5)
-    glow.Position = UDim2.new(0.5, 0, 0.34, 0)
+    glow.Position = UDim2.new(0.5, 0, 0.32, 0)
     glow.BackgroundTransparency = 1
     glow.Image = "rbxassetid://5028857084"
     glow.ImageColor3 = Color3.fromRGB(255, 20, 20)
-    glow.ImageTransparency = 0.75
+    glow.ImageTransparency = 0.7
+    glow.ZIndex = 105
     glow.Parent = card
 
     local logo = Instance.new("ImageLabel")
     logo.Name = "KalyxLogo"
-    logo.Size = UDim2.fromOffset(180, 180)
+    logo.Size = UDim2.fromOffset(190, 190)
     logo.AnchorPoint = Vector2.new(0.5, 0.5)
-    logo.Position = UDim2.new(0.5, 0, 0.34, 0)
+    logo.Position = UDim2.new(0.5, 0, 0.32, 0)
     logo.BackgroundTransparency = 1
     logo.Image = LOGO_ASSET_ID
     logo.ScaleType = Enum.ScaleType.Fit
+    logo.ZIndex = 106
     logo.Parent = card
 
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.fromOffset(0, 168)
-    nameLbl.Size = UDim2.new(1, 0, 0, 30)
+    nameLbl.Position = UDim2.fromOffset(0, 175)
+    nameLbl.Size = UDim2.new(1, 0, 0, 32)
     nameLbl.Text = "KALYX HUB"
-    styleText(nameLbl, 22, true, TEXT_MAIN, FONT)
+    styleText(nameLbl, 24, true, TEXT_MAIN, FONT)
+    nameLbl.TextStrokeColor3 = RED_BOT
+    nameLbl.TextStrokeTransparency = 0.2
+    nameLbl.ZIndex = 106
     nameLbl.Parent = card
 
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 198)
+    status.Position = UDim2.fromOffset(0, 208)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
+    status.ZIndex = 106
     status.Parent = card
 
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(28, 224)
-    trackBar.Size = UDim2.new(1, -56, 0, 14)
+    trackBar.Position = UDim2.fromOffset(30, 234)
+    trackBar.Size = UDim2.new(1, -60, 0, 12)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
+    trackBar.ZIndex = 106
     trackBar.Parent = card
-    applyCorner(trackBar, 7)
+    applyCorner(trackBar, 6)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.BackgroundColor3 = WHITE
     fill.BorderSizePixel = 0
+    fill.ZIndex = 107
     fill.Parent = trackBar
-    applyCorner(fill, 7)
-    applyGradient(fill, RED_TOP, RED_BOT, 0)
+    applyCorner(fill, 6)
+    applyGradient(fill, RED_GLOW, RED_BOT, 0)
 
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.Position = UDim2.fromOffset(0, 240)
+    pct.Position = UDim2.fromOffset(0, 250)
     pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
     styleText(pct, 11, false, RED_TOP, FONT)
+    pct.ZIndex = 106
     pct.Parent = card
 
     local ver = Instance.new("TextLabel")
     ver.BackgroundTransparency = 1
     ver.AnchorPoint = Vector2.new(1, 1)
-    ver.Position = UDim2.new(1, -12, 1, -8)
-    ver.Size = UDim2.fromOffset(60, 14)
+    ver.Position = UDim2.new(1, -14, 1, -10)
+    ver.Size = UDim2.fromOffset(70, 14)
     ver.Text = "v" .. VERSION
     ver.TextXAlignment = Enum.TextXAlignment.Right
     styleText(ver, 10, false, TEXT_SUB, FONT2)
+    ver.ZIndex = 106
     ver.Parent = card
 
-    -- Pulso continuo del logo
     task.spawn(function()
         while card.Parent do
-            tween(logo, 1.0, {Size = UDim2.fromOffset(192, 192)}, Enum.EasingStyle.Sine)
-            tween(glow, 1.0, {ImageTransparency = 0.55})
+            tween(logo, 1.0, {Size = UDim2.fromOffset(204, 204)}, Enum.EasingStyle.Sine)
+            tween(glow, 1.0, {ImageTransparency = 0.5})
             task.wait(1.0)
             if not card.Parent then break end
-            tween(logo, 1.0, {Size = UDim2.fromOffset(180, 180)}, Enum.EasingStyle.Sine)
-            tween(glow, 1.0, {ImageTransparency = 0.75})
+            tween(logo, 1.0, {Size = UDim2.fromOffset(190, 190)}, Enum.EasingStyle.Sine)
+            tween(glow, 1.0, {ImageTransparency = 0.7})
             task.wait(1.0)
         end
     end)
 
-    local STEPS = 20
+    local STEPS = 25
     for i = 1, STEPS do
         if not gui.Parent then overlay:Destroy() return end
         local a = i / STEPS
@@ -4819,7 +5363,7 @@ local function playLoadingScreen()
         task.wait(0.05)
     end
 
-    task.wait(0.1)
+    task.wait(0.15)
     if not gui.Parent then overlay:Destroy() return end
     overlay:Destroy()
     root.Visible = true
@@ -4838,7 +5382,7 @@ task.spawn(function()
     end
 end)
 
-task.delay(4, function()
+task.delay(5, function()
     local old = gui:FindFirstChild("Loading")
     if old then old:Destroy() root.Visible = true end
 end)
