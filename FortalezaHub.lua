@@ -1,16 +1,12 @@
 --[[
-    KALYX HUB | V1.7.1
+    KALYX HUB | V1.8.0
     Para Delta Executor (Android) - Luau
-    - Logo vectorial Kalyx (sin Asset ID, 100% compatible con Delta)
-    - Pantalla de carga futurista con cielo estrellado + logo vectorial
-    - Anti-bloqueo en pantalla de carga (cierre forzado a los 6s)
-    - Fondo del panel con cielo estrellado + nebulosa roja
-    - Icono minimizado con logo vectorial
-    - Anti AFK (30s - 5min) en Utilidad
-    - Auto Cash (15s - 10min) en Farmeo
+    - Logo vectorial Kalyx afinado (sin Asset ID)
+    - Pantalla de carga futurista animada
+    - Auto Cash solo en TU base
+    - Guardado automático al cerrar / salir
+    - Anti AFK (30s - 5min)
     - Fix guardado de configuración
-    - Renombrado completo a Kalyx Hub
-    - Nuevo Discord: https://discord.gg/Q34z75Cxr
     Uso previsto: SOLO entornos propios, privados o autorizados.
 ]]
 
@@ -21,7 +17,7 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "1.7.1"
+local VERSION = "1.8.0"
 local DISCORD_LINK = "https://discord.gg/Q34z75Cxr"
 
 do
@@ -513,7 +509,7 @@ function AntiAFK.stop()
 end
 
 ----------------------------------------------------------------------
--- AUTO CASH
+-- AUTO CASH (SOLO TU BASE)
 ----------------------------------------------------------------------
 
 local AutoCash = {token = 0, active = false, lastScan = 0, cashItems = {}}
@@ -539,6 +535,50 @@ local function isCashObject(obj)
     return false
 end
 
+-- Verifica si el objeto está dentro de TU base
+local function isInMyBase(obj)
+    if not obj then return false end
+    local myName = string.lower(LocalPlayer.Name)
+    local myDisplay = string.lower(LocalPlayer.DisplayName)
+    local myId = tostring(LocalPlayer.UserId)
+
+    local current = obj
+    local depth = 0
+    while current and current ~= workspace and depth < 15 do
+        depth += 1
+        local name = string.lower(tostring(current.Name))
+
+        -- Nombre de la base contiene mi nombre o DisplayName
+        if name:find(myName, 1, true) or name:find(myDisplay, 1, true) then
+            return true
+        end
+
+        -- Atributos de dueño
+        local ok, attrs = pcall(function() return current:GetAttributes() end)
+        if ok and type(attrs) == "table" then
+            for k, v in pairs(attrs) do
+                local kl = string.lower(tostring(k))
+                local vs = tostring(v)
+                if (kl:find("owner") or kl:find("userid") or kl:find("player") or kl:find("dueno") or kl:find("dueño"))
+                    and (vs == myId or string.lower(vs) == myName or string.lower(vs) == myDisplay) then
+                    return true
+                end
+            end
+        end
+
+        -- Etiquetas de texto con mi nombre
+        if current:IsA("TextLabel") or current:IsA("BillboardGui") then
+            local txt = string.lower(current.Text or "")
+            if txt:find(myName, 1, true) or txt:find(myDisplay, 1, true) then
+                return true
+            end
+        end
+
+        current = current.Parent
+    end
+    return false
+end
+
 local function autoCashScan()
     local list = {}
     local myRoot = getRoot()
@@ -546,15 +586,15 @@ local function autoCashScan()
     for _, d in ipairs(workspace:GetDescendants()) do
         if d:IsA("ProximityPrompt") and isCashObject(d) then
             local parent = d.Parent
-            if parent and parent:IsA("BasePart") then
+            if parent and parent:IsA("BasePart") and isInMyBase(parent) then
                 local dist = (parent.Position - myRoot.Position).Magnitude
-                if dist <= 200 then
+                if dist <= 500 then
                     table.insert(list, {prompt = d, part = parent, dist = dist})
                 end
             end
-        elseif d:IsA("BasePart") and isCashObject(d) then
+        elseif d:IsA("BasePart") and isCashObject(d) and isInMyBase(d) then
             local dist = (d.Position - myRoot.Position).Magnitude
-            if dist <= 200 then
+            if dist <= 500 then
                 table.insert(list, {part = d, dist = dist})
             end
         end
@@ -1093,7 +1133,7 @@ local function makeRedButton(parent, text, size, position, textSize)
 end
 
 ----------------------------------------------------------------------
--- LOGO VECTORIAL KALYX (COMPATIBLE CON DELTA, SIN ASSET ID)
+-- LOGO VECTORIAL KALYX AFINADO (SIN ASSET ID)
 ----------------------------------------------------------------------
 
 local function createKalyxLogo(parent, size, position, isButton)
@@ -1101,79 +1141,145 @@ local function createKalyxLogo(parent, size, position, isButton)
     holder.Name = "KalyxLogoHolder"
     holder.Size = size
     holder.Position = position
-    holder.BackgroundColor3 = Color3.fromRGB(8, 8, 14)
-    holder.BackgroundTransparency = 0.15
+    holder.BackgroundColor3 = Color3.fromRGB(4, 4, 8)
+    holder.BackgroundTransparency = 0
     holder.BorderSizePixel = 0
     holder.ClipsDescendants = true
     holder.Parent = parent
     applyCorner(holder, 10)
-    applyStroke(holder, 2, Color3.fromRGB(255, 40, 40), 0.25)
+    applyStroke(holder, 2, Color3.fromRGB(255, 30, 30), 0.15)
 
-    -- Resplandor rojo interior
-    local glow = Instance.new("ImageLabel")
-    glow.Size = UDim2.fromScale(1.4, 1.4)
-    glow.Position = UDim2.fromScale(-0.2, -0.2)
-    glow.BackgroundTransparency = 1
-    glow.Image = "rbxassetid://5028857084"
-    glow.ImageColor3 = Color3.fromRGB(255, 20, 20)
-    glow.ImageTransparency = 0.55
-    glow.ZIndex = 1
-    glow.Parent = holder
+    -- Fondo espacial con nebulosa roja
+    local nebula = Instance.new("ImageLabel")
+    nebula.Size = UDim2.fromScale(1.4, 1.4)
+    nebula.Position = UDim2.fromScale(-0.2, -0.2)
+    nebula.BackgroundTransparency = 1
+    nebula.Image = "rbxassetid://5028857084"
+    nebula.ImageColor3 = Color3.fromRGB(255, 15, 15)
+    nebula.ImageTransparency = 0.45
+    nebula.ZIndex = 1
+    nebula.Parent = holder
 
-    -- Fondo estrellado pequeño
-    for i = 1, 12 do
+    for i = 1, 18 do
         local st = Instance.new("Frame")
         local sz = math.random(1, 2)
         st.Size = UDim2.fromOffset(sz, sz)
         st.Position = UDim2.fromScale(math.random(), math.random())
-        st.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-        st.BackgroundTransparency = math.random(20, 70) / 100
+        st.BackgroundColor3 = i % 4 == 0 and Color3.fromRGB(255, 150, 150) or Color3.fromRGB(255, 255, 255)
+        st.BackgroundTransparency = math.random(10, 60) / 100
         st.BorderSizePixel = 0
         st.ZIndex = 2
         st.Parent = holder
         applyCorner(st, sz)
     end
 
-    -- La "K" estilizada (dos barras + diagonales)
-    local bar1 = Instance.new("Frame")
-    bar1.Size = UDim2.fromScale(0.16, 0.62)
-    bar1.Position = UDim2.fromScale(0.28, 0.19)
-    bar1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    bar1.BorderSizePixel = 0
-    bar1.ZIndex = 3
-    bar1.Parent = holder
-    applyGradient(bar1, Color3.fromRGB(255, 255, 255), Color3.fromRGB(140, 140, 150), 90)
+    -- Halo rojo central
+    local halo = Instance.new("Frame")
+    halo.AnchorPoint = Vector2.new(0.5, 0.5)
+    halo.Position = UDim2.fromScale(0.5, 0.5)
+    halo.Size = UDim2.fromScale(0.85, 0.85)
+    halo.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    halo.BackgroundTransparency = 0.85
+    halo.BorderSizePixel = 0
+    halo.ZIndex = 2
+    halo.Parent = holder
+    applyCorner(halo, 999)
 
+    -- BARRA IZQUIERDA INCLINADA (pico superior izquierdo)
+    local leftBar = Instance.new("Frame")
+    leftBar.AnchorPoint = Vector2.new(0.5, 0.5)
+    leftBar.Position = UDim2.fromScale(0.36, 0.42)
+    leftBar.Size = UDim2.fromScale(0.13, 0.62)
+    leftBar.BackgroundColor3 = WHITE
+    leftBar.BorderSizePixel = 0
+    leftBar.Rotation = -12
+    leftBar.ZIndex = 4
+    leftBar.Parent = holder
+    applyGradient(leftBar, Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 120, 130), 90)
+
+    -- PICO INFERIOR IZQUIERDO (triángulo afilado)
+    local leftSpike = Instance.new("Frame")
+    leftSpike.AnchorPoint = Vector2.new(0.5, 0.5)
+    leftSpike.Position = UDim2.fromScale(0.24, 0.78)
+    leftSpike.Size = UDim2.fromScale(0.10, 0.26)
+    leftSpike.BackgroundColor3 = WHITE
+    leftSpike.BorderSizePixel = 0
+    leftSpike.Rotation = 38
+    leftSpike.ZIndex = 4
+    leftSpike.Parent = holder
+    applyGradient(leftSpike, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 60, 60), 90)
+
+    -- DIAGONAL SUPERIOR (brazo superior derecho)
     local diagTop = Instance.new("Frame")
-    diagTop.Size = UDim2.fromScale(0.42, 0.11)
-    diagTop.Position = UDim2.fromScale(0.40, 0.22)
-    diagTop.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    diagTop.AnchorPoint = Vector2.new(0.5, 0.5)
+    diagTop.Position = UDim2.fromScale(0.60, 0.34)
+    diagTop.Size = UDim2.fromScale(0.44, 0.10)
+    diagTop.BackgroundColor3 = WHITE
     diagTop.BorderSizePixel = 0
-    diagTop.Rotation = -32
-    diagTop.ZIndex = 3
+    diagTop.Rotation = -28
+    diagTop.ZIndex = 5
     diagTop.Parent = holder
-    applyGradient(diagTop, Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 180, 190), 90)
+    applyGradient(diagTop, Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 200), 0)
 
+    -- PICO SUPERIOR DERECHO (extremo afilado)
+    local topSpike = Instance.new("Frame")
+    topSpike.AnchorPoint = Vector2.new(0.5, 0.5)
+    topSpike.Position = UDim2.fromScale(0.78, 0.28)
+    topSpike.Size = UDim2.fromScale(0.16, 0.07)
+    topSpike.BackgroundColor3 = WHITE
+    topSpike.BorderSizePixel = 0
+    topSpike.Rotation = -30
+    topSpike.ZIndex = 5
+    topSpike.Parent = holder
+    applyGradient(topSpike, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 80, 80), 0)
+
+    -- DIAGONAL INFERIOR (brazo inferior derecho)
     local diagBot = Instance.new("Frame")
-    diagBot.Size = UDim2.fromScale(0.42, 0.11)
-    diagBot.Position = UDim2.fromScale(0.40, 0.55)
-    diagBot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    diagBot.AnchorPoint = Vector2.new(0.5, 0.5)
+    diagBot.Position = UDim2.fromScale(0.58, 0.62)
+    diagBot.Size = UDim2.fromScale(0.38, 0.12)
+    diagBot.BackgroundColor3 = WHITE
     diagBot.BorderSizePixel = 0
     diagBot.Rotation = 32
-    diagBot.ZIndex = 3
+    diagBot.ZIndex = 5
     diagBot.Parent = holder
-    applyGradient(diagBot, Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 180, 190), 90)
+    applyGradient(diagBot, Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 170, 180), 0)
 
-    -- Línea roja inferior
-    local line = Instance.new("Frame")
-    line.Size = UDim2.fromScale(0.7, 0.04)
-    line.Position = UDim2.fromScale(0.15, 0.84)
-    line.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
-    line.BorderSizePixel = 0
-    line.ZIndex = 4
-    line.Parent = holder
-    applyCorner(line, 2)
-    applyGradient(line, Color3.fromRGB(255, 100, 100), Color3.fromRGB(120, 0, 0), 0)
+    -- PICO INFERIOR DERECHO
+    local botSpike = Instance.new("Frame")
+    botSpike.AnchorPoint = Vector2.new(0.5, 0.5)
+    botSpike.Position = UDim2.fromScale(0.72, 0.72)
+    botSpike.Size = UDim2.fromScale(0.12, 0.09)
+    botSpike.BackgroundColor3 = WHITE
+    botSpike.BorderSizePixel = 0
+    botSpike.Rotation = 30
+    botSpike.ZIndex = 5
+    botSpike.Parent = holder
+    applyGradient(botSpike, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 70, 70), 0)
+
+    -- LÍNEA ROJA INFERIOR (acento)
+    local redLine = Instance.new("Frame")
+    redLine.AnchorPoint = Vector2.new(0.5, 0.5)
+    redLine.Position = UDim2.fromScale(0.52, 0.80)
+    redLine.Size = UDim2.fromScale(0.62, 0.03)
+    redLine.BackgroundColor3 = Color3.fromRGB(255, 30, 30)
+    redLine.BorderSizePixel = 0
+    redLine.ZIndex = 6
+    redLine.Parent = holder
+    applyCorner(redLine, 2)
+    applyGradient(redLine, Color3.fromRGB(255, 120, 120), Color3.fromRGB(120, 0, 0), 0)
+
+    -- Brillo superior del logo
+    local shine = Instance.new("Frame")
+    shine.AnchorPoint = Vector2.new(0.5, 0.5)
+    shine.Position = UDim2.fromScale(0.5, 0.18)
+    shine.Size = UDim2.fromScale(0.55, 0.02)
+    shine.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+    shine.BackgroundTransparency = 0.4
+    shine.BorderSizePixel = 0
+    shine.ZIndex = 6
+    shine.Parent = holder
+    applyCorner(shine, 1)
 
     return holder
 end
@@ -1982,7 +2088,7 @@ local function addPlaceholder(tab, heading)
 end
 
 ----------------------------------------------------------------------
--- BOTONES CON SUB-OPCIONES (ANTI AFK / AUTO CASH)
+-- BOTONES CON SUB-OPCIONES
 ----------------------------------------------------------------------
 
 local function addToggleWithSliderRow(tab, name, alias, sliderLabel, minV, maxV, defaultSlider, configKey, onToggle, onChangeInterval)
@@ -4778,10 +4884,10 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.1 · Logo vectorial sin Asset ID", detail = "El logo Kalyx ahora se dibuja por código, compatible con Delta."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.1 · Pantalla de carga anti-bloqueo", detail = "Se añadió cierre forzado a los 6s y logo vectorial."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Anti AFK + Auto Cash", detail = "Nuevos botones en Utilidad y Farmeo con sliders de intervalo."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Fondo estrellado del panel", detail = "El panel ahora tiene un cielo estrellado con nebulosa roja."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.8.0 · Logo vectorial afinado", detail = "La K de Kalyx ahora es más fiel a la imagen original."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.8.0 · Auto Cash solo en tu base", detail = "Solo recolecta dinero dentro de tu propia base, no en otras."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.8.0 · Guardado al cerrar", detail = "La configuración se guarda automáticamente al cerrar el script."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.8.0 · Pantalla de carga futurista", detail = "Animación mejorada con anillos, HUD y logo animado."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -5150,6 +5256,9 @@ do
 end
 
 local function cleanup()
+    -- ✅ GUARDAR CONFIGURACIÓN AUTOMÁTICAMENTE AL CERRAR
+    pcall(saveConfig)
+
     State.goodOn = false
     State.autoHitOn = false
     State.speedOn = false
@@ -5196,6 +5305,22 @@ end
 closeBtn.Activated:Connect(cleanup)
 pcall(function() getgenv().KalyxHubCleanup = cleanup end)
 
+-- Guardar al salir del juego
+track(LocalPlayer.AncestryChanged:Connect(function(_, parent)
+    if not parent then
+        pcall(saveConfig)
+    end
+end))
+
+-- Guardado automático cada 30s como respaldo
+task.spawn(function()
+    while gui.Parent do
+        task.wait(30)
+        if not gui.Parent then break end
+        pcall(saveConfig)
+    end
+end)
+
 do
     local dragging = false
     local dragStart, startPos
@@ -5225,7 +5350,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA FUTURISTA + CIELO ESTRELLADO (ANTI-BLOQUEO)
+-- PANTALLA DE CARGA FUTURISTA (ANIMADA)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -5284,6 +5409,7 @@ local function playLoadingScreen()
         end)
     end
 
+    -- Línea de escaneo futurista
     local scanLine = Instance.new("Frame")
     scanLine.Size = UDim2.new(1, 0, 0, 2)
     scanLine.Position = UDim2.fromScale(0, 0)
@@ -5300,10 +5426,27 @@ local function playLoadingScreen()
         end
     end)
 
+    -- Rejilla HUD
+    local hudGrid = Instance.new("Frame")
+    hudGrid.Size = UDim2.fromScale(1, 1)
+    hudGrid.BackgroundTransparency = 1
+    hudGrid.ZIndex = 103
+    hudGrid.Parent = overlay
+    for i = 1, 9 do
+        local vline = Instance.new("Frame")
+        vline.Size = UDim2.new(0, 1, 1, 0)
+        vline.Position = UDim2.fromScale(i / 10, 0)
+        vline.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
+        vline.BackgroundTransparency = 0.9
+        vline.BorderSizePixel = 0
+        vline.ZIndex = 103
+        vline.Parent = hudGrid
+    end
+
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(420, 290)
+    card.Size = UDim2.fromOffset(440, 310)
     card.BackgroundColor3 = Color3.fromRGB(8, 8, 16)
     card.BackgroundTransparency = 0.12
     card.BorderSizePixel = 0
@@ -5316,11 +5459,56 @@ local function playLoadingScreen()
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    -- LOGO VECTORIAL (sin Asset ID)
+    -- Esquinas HUD futuristas
+    local function makeCorner(pos, anchor)
+        local c = Instance.new("Frame")
+        c.AnchorPoint = anchor
+        c.Position = pos
+        c.Size = UDim2.fromOffset(18, 18)
+        c.BackgroundTransparency = 1
+        c.ZIndex = 105
+        c.Parent = card
+        local s = Instance.new("UIStroke")
+        s.Thickness = 2
+        s.Color = Color3.fromRGB(255, 80, 80)
+        s.Transparency = 0.2
+        s.Parent = c
+        return c
+    end
+    makeCorner(UDim2.fromOffset(6, 6), Vector2.new(0, 0))
+    makeCorner(UDim2.new(1, -6, 0, 6), Vector2.new(1, 0))
+    makeCorner(UDim2.new(0, 6, 1, -6), Vector2.new(0, 1))
+    makeCorner(UDim2.new(1, -6, 1, -6), Vector2.new(1, 1))
+
+    -- Anillos orbitando alrededor del logo
+    for i = 1, 2 do
+        local ring = Instance.new("Frame")
+        ring.AnchorPoint = Vector2.new(0.5, 0.5)
+        ring.Position = UDim2.new(0.5, 0, 0.34, 0)
+        ring.Size = UDim2.fromOffset(150 + i * 40, 150 + i * 40)
+        ring.BackgroundTransparency = 1
+        ring.ZIndex = 105
+        ring.Parent = card
+        local rs = Instance.new("UIStroke")
+        rs.Thickness = 1 + i
+        rs.Color = Color3.fromRGB(255, 60, 60)
+        rs.Transparency = 0.6
+        rs.Parent = ring
+        applyCorner(ring, (150 + i * 40) / 2)
+        ring.Rotation = i * 45
+        task.spawn(function()
+            while ring.Parent do
+                tween(ring, 2.0, {Rotation = ring.Rotation + 180}, Enum.EasingStyle.Linear)
+                task.wait(2.0)
+            end
+        end)
+    end
+
+    -- LOGO VECTORIAL ANIMADO
     local logo = createKalyxLogo(
         card,
-        UDim2.fromOffset(160, 160),
-        UDim2.new(0.5, -80, 0, 18),
+        UDim2.fromOffset(150, 150),
+        UDim2.new(0.5, -75, 0, 22),
         false
     )
     logo.ZIndex = 106
@@ -5338,7 +5526,7 @@ local function playLoadingScreen()
 
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 214)
+    status.Position = UDim2.fromOffset(0, 216)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
@@ -5346,7 +5534,7 @@ local function playLoadingScreen()
     status.Parent = card
 
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(30, 240)
+    trackBar.Position = UDim2.fromOffset(30, 244)
     trackBar.Size = UDim2.new(1, -60, 0, 12)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
@@ -5365,7 +5553,7 @@ local function playLoadingScreen()
 
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.Position = UDim2.fromOffset(0, 256)
+    pct.Position = UDim2.fromOffset(0, 260)
     pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
     styleText(pct, 11, false, RED_TOP, FONT)
@@ -5385,17 +5573,17 @@ local function playLoadingScreen()
 
     task.spawn(function()
         while card.Parent do
-            tween(logo, 1.0, {Size = UDim2.fromOffset(172, 172)}, Enum.EasingStyle.Sine)
-            tween(logo, 1.0, {Position = UDim2.new(0.5, -86, 0, 12)}, Enum.EasingStyle.Sine)
-            task.wait(1.0)
+            tween(logo, 0.9, {Size = UDim2.fromOffset(160, 160)}, Enum.EasingStyle.Sine)
+            tween(logo, 0.9, {Position = UDim2.new(0.5, -80, 0, 17)}, Enum.EasingStyle.Sine)
+            task.wait(0.9)
             if not card.Parent then break end
-            tween(logo, 1.0, {Size = UDim2.fromOffset(160, 160)}, Enum.EasingStyle.Sine)
-            tween(logo, 1.0, {Position = UDim2.new(0.5, -80, 0, 18)}, Enum.EasingStyle.Sine)
-            task.wait(1.0)
+            tween(logo, 0.9, {Size = UDim2.fromOffset(150, 150)}, Enum.EasingStyle.Sine)
+            tween(logo, 0.9, {Position = UDim2.new(0.5, -75, 0, 22)}, Enum.EasingStyle.Sine)
+            task.wait(0.9)
         end
     end)
 
-    local STEPS = 25
+    local STEPS = 30
     for i = 1, STEPS do
         if not gui.Parent or not overlay.Parent then break end
         local a = i / STEPS
@@ -5404,7 +5592,7 @@ local function playLoadingScreen()
         if a >= 1 then status.Text = T("¡Listo!")
         elseif a >= 0.6 then status.Text = T("Preparando funciones...")
         else status.Text = T("Cargando recursos...") end
-        task.wait(0.05)
+        task.wait(0.04)
     end
 
     task.wait(0.15)
