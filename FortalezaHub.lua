@@ -1,9 +1,11 @@
 --[[
-    KALYX HUB | V1.7.0
+    KALYX HUB | V1.7.1
     Para Delta Executor (Android) - Luau
-    - Pantalla de carga futurista con cielo estrellado + logo
-    - Fondo del panel con cielo estrellado
-    - Icono minimizado con logo
+    - Logo vectorial Kalyx (sin Asset ID, 100% compatible con Delta)
+    - Pantalla de carga futurista con cielo estrellado + logo vectorial
+    - Anti-bloqueo en pantalla de carga (cierre forzado a los 6s)
+    - Fondo del panel con cielo estrellado + nebulosa roja
+    - Icono minimizado con logo vectorial
     - Anti AFK (30s - 5min) en Utilidad
     - Auto Cash (15s - 10min) en Farmeo
     - Fix guardado de configuración
@@ -19,9 +21,8 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
-local VERSION = "1.7.0"
+local VERSION = "1.7.1"
 local DISCORD_LINK = "https://discord.gg/Q34z75Cxr"
-local LOGO_ASSET_ID = "rbxassetid://TU_ID_LOGO_AQUI" -- ⚠️ Cambia por el ID real del logo
 
 do
     local ok, env = pcall(function() return getgenv() end)
@@ -488,17 +489,12 @@ function AntiAFK.start()
             local root = getRoot()
             local char = getChar()
             if hum and root and char and hum.Health > 0 then
-                -- Salto ligero
-                pcall(function()
-                    hum.Jump = true
-                end)
-                -- Rotación ligera para evitar inactividad
+                pcall(function() hum.Jump = true end)
                 task.wait(0.15)
                 pcall(function()
                     local cf = root.CFrame
                     root.CFrame = cf * CFrame.Angles(0, math.rad(35), 0)
                 end)
-                -- Movimiento lateral aleatorio
                 task.wait(0.1)
                 pcall(function()
                     local dir = Vector3.new(math.random(-2, 2), 0, math.random(-2, 2))
@@ -1097,6 +1093,92 @@ local function makeRedButton(parent, text, size, position, textSize)
 end
 
 ----------------------------------------------------------------------
+-- LOGO VECTORIAL KALYX (COMPATIBLE CON DELTA, SIN ASSET ID)
+----------------------------------------------------------------------
+
+local function createKalyxLogo(parent, size, position, isButton)
+    local holder = Instance.new(isButton and "ImageButton" or "Frame")
+    holder.Name = "KalyxLogoHolder"
+    holder.Size = size
+    holder.Position = position
+    holder.BackgroundColor3 = Color3.fromRGB(8, 8, 14)
+    holder.BackgroundTransparency = 0.15
+    holder.BorderSizePixel = 0
+    holder.ClipsDescendants = true
+    holder.Parent = parent
+    applyCorner(holder, 10)
+    applyStroke(holder, 2, Color3.fromRGB(255, 40, 40), 0.25)
+
+    -- Resplandor rojo interior
+    local glow = Instance.new("ImageLabel")
+    glow.Size = UDim2.fromScale(1.4, 1.4)
+    glow.Position = UDim2.fromScale(-0.2, -0.2)
+    glow.BackgroundTransparency = 1
+    glow.Image = "rbxassetid://5028857084"
+    glow.ImageColor3 = Color3.fromRGB(255, 20, 20)
+    glow.ImageTransparency = 0.55
+    glow.ZIndex = 1
+    glow.Parent = holder
+
+    -- Fondo estrellado pequeño
+    for i = 1, 12 do
+        local st = Instance.new("Frame")
+        local sz = math.random(1, 2)
+        st.Size = UDim2.fromOffset(sz, sz)
+        st.Position = UDim2.fromScale(math.random(), math.random())
+        st.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        st.BackgroundTransparency = math.random(20, 70) / 100
+        st.BorderSizePixel = 0
+        st.ZIndex = 2
+        st.Parent = holder
+        applyCorner(st, sz)
+    end
+
+    -- La "K" estilizada (dos barras + diagonales)
+    local bar1 = Instance.new("Frame")
+    bar1.Size = UDim2.fromScale(0.16, 0.62)
+    bar1.Position = UDim2.fromScale(0.28, 0.19)
+    bar1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    bar1.BorderSizePixel = 0
+    bar1.ZIndex = 3
+    bar1.Parent = holder
+    applyGradient(bar1, Color3.fromRGB(255, 255, 255), Color3.fromRGB(140, 140, 150), 90)
+
+    local diagTop = Instance.new("Frame")
+    diagTop.Size = UDim2.fromScale(0.42, 0.11)
+    diagTop.Position = UDim2.fromScale(0.40, 0.22)
+    diagTop.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    diagTop.BorderSizePixel = 0
+    diagTop.Rotation = -32
+    diagTop.ZIndex = 3
+    diagTop.Parent = holder
+    applyGradient(diagTop, Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 180, 190), 90)
+
+    local diagBot = Instance.new("Frame")
+    diagBot.Size = UDim2.fromScale(0.42, 0.11)
+    diagBot.Position = UDim2.fromScale(0.40, 0.55)
+    diagBot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    diagBot.BorderSizePixel = 0
+    diagBot.Rotation = 32
+    diagBot.ZIndex = 3
+    diagBot.Parent = holder
+    applyGradient(diagBot, Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 180, 190), 90)
+
+    -- Línea roja inferior
+    local line = Instance.new("Frame")
+    line.Size = UDim2.fromScale(0.7, 0.04)
+    line.Position = UDim2.fromScale(0.15, 0.84)
+    line.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
+    line.BorderSizePixel = 0
+    line.ZIndex = 4
+    line.Parent = holder
+    applyCorner(line, 2)
+    applyGradient(line, Color3.fromRGB(255, 100, 100), Color3.fromRGB(120, 0, 0), 0)
+
+    return holder
+end
+
+----------------------------------------------------------------------
 -- IDIOMA
 ----------------------------------------------------------------------
 
@@ -1324,7 +1406,6 @@ do
     spaceGrad.Rotation = 45
     spaceGrad.Parent = spaceBg
 
-    -- Nebulosa roja
     local nebula = Instance.new("ImageLabel")
     nebula.Size = UDim2.fromScale(1.2, 1.2)
     nebula.Position = UDim2.fromScale(-0.1, -0.1)
@@ -1335,9 +1416,7 @@ do
     nebula.ZIndex = 1
     nebula.Parent = spaceBg
 
-    -- Estrellas
-    local starCount = 40
-    for i = 1, starCount do
+    for i = 1, 40 do
         local star = Instance.new("Frame")
         local size = math.random(1, 3)
         star.Size = UDim2.fromOffset(size, size)
@@ -1349,7 +1428,6 @@ do
         star.Parent = spaceBg
         applyCorner(star, size)
 
-        -- Parpadeo
         task.spawn(function()
             while spaceBg.Parent do
                 task.wait(math.random(1, 3))
@@ -1361,10 +1439,6 @@ do
             end
         end)
     end
-
-    -- Asegurar que el contenido quede encima
-    panelGlow.ZIndex = 3
-    panelInner.ZIndex = 3
 end
 
 local panelGlow = Instance.new("Frame")
@@ -1372,6 +1446,7 @@ panelGlow.Size = UDim2.new(1, -2, 1, -2)
 panelGlow.Position = UDim2.fromOffset(1, 1)
 panelGlow.BackgroundTransparency = 1
 panelGlow.BorderSizePixel = 0
+panelGlow.ZIndex = 3
 panelGlow.Parent = panel
 applyCorner(panelGlow, 11)
 applyStroke(panelGlow, 1, RED_DARK, 0.8)
@@ -1381,6 +1456,7 @@ panelInner.Size = UDim2.new(1, -6, 1, -6)
 panelInner.Position = UDim2.fromOffset(3, 3)
 panelInner.BackgroundTransparency = 1
 panelInner.BorderSizePixel = 0
+panelInner.ZIndex = 3
 panelInner.Parent = panel
 applyCorner(panelInner, 10)
 applyStroke(panelInner, 1, Color3.fromRGB(45, 20, 22), 0.4)
@@ -1401,19 +1477,13 @@ topbarLine.Size = UDim2.new(1, 0, 0, 2)
 topbarLine.Position = UDim2.new(0, 0, 1, -2)
 topbarLine.BackgroundColor3 = RED_TOP
 topbarLine.BorderSizePixel = 0
+topbarLine.ZIndex = 6
 topbarLine.Parent = topbar
 applyGradient(topbarLine, RED_TOP, RED_BOT, 0)
 
--- ✅ LOGO EN EL ICONO DEL PANEL
-local logoBox = Instance.new("ImageLabel")
-logoBox.Name = "PanelLogo"
-logoBox.Size = UDim2.fromOffset(34, 34)
-logoBox.Position = UDim2.fromOffset(10, 6)
-logoBox.BackgroundTransparency = 1
-logoBox.Image = LOGO_ASSET_ID
-logoBox.ScaleType = Enum.ScaleType.Fit
+-- ✅ LOGO VECTORIAL EN EL ICONO DEL PANEL
+local logoBox = createKalyxLogo(topbar, UDim2.fromOffset(34, 34), UDim2.fromOffset(10, 6), false)
 logoBox.ZIndex = 6
-logoBox.Parent = topbar
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
@@ -4708,10 +4778,10 @@ local function addPrincipalDashboard()
     newsLayout.Parent = newsList
 
     local NEWS = {
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.0 · Anti AFK + Auto Cash", detail = "Nuevos botones en Utilidad y Farmeo con sliders de intervalo."},
-        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Pantalla de carga futurista", detail = "Fondo estrellado animado con logo y barra de progreso."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.1 · Logo vectorial sin Asset ID", detail = "El logo Kalyx ahora se dibuja por código, compatible con Delta."},
+        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.7.1 · Pantalla de carga anti-bloqueo", detail = "Se añadió cierre forzado a los 6s y logo vectorial."},
+        {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Anti AFK + Auto Cash", detail = "Nuevos botones en Utilidad y Farmeo con sliders de intervalo."},
         {tag = "NEW", color = Color3.fromRGB(40, 140, 70), title = "v1.7.0 · Fondo estrellado del panel", detail = "El panel ahora tiene un cielo estrellado con nebulosa roja."},
-        {tag = "FIX", color = Color3.fromRGB(120, 80, 200), title = "v1.6.0 · Guardar config arreglado", detail = "Se corrigió el guardado de configuración."},
     }
 
     for i, item in ipairs(NEWS) do
@@ -5021,19 +5091,9 @@ for _, t in pairs(tabButtons) do
     table.insert(bodyItems, t.btn)
 end
 
-local iconBtn = Instance.new("ImageButton")
+local iconBtn = createKalyxLogo(root, UDim2.fromOffset(52, 46), UDim2.fromOffset(118, 0), true)
 iconBtn.Name = "MinimizedIcon"
-iconBtn.Size = UDim2.fromOffset(52, 46)
-iconBtn.Position = UDim2.fromOffset(118, 0)
-iconBtn.BackgroundColor3 = WHITE
-iconBtn.BorderSizePixel = 0
-iconBtn.Image = LOGO_ASSET_ID
-iconBtn.ScaleType = Enum.ScaleType.Fit
 iconBtn.Visible = false
-iconBtn.Parent = root
-applyCorner(iconBtn, 8)
-applyStroke(iconBtn, 1.5, BORDER, 0.4)
-applyGradient(iconBtn, RED_TOP, RED_BOT)
 
 local panelPositionBeforeMinimize = panel.Position
 
@@ -5165,7 +5225,7 @@ do
 end
 
 ----------------------------------------------------------------------
--- PANTALLA DE CARGA FUTURISTA + CIELO ESTRELLADO
+-- PANTALLA DE CARGA FUTURISTA + CIELO ESTRELLADO (ANTI-BLOQUEO)
 ----------------------------------------------------------------------
 
 local function playLoadingScreen()
@@ -5183,31 +5243,29 @@ local function playLoadingScreen()
 
     local bgGrad = Instance.new("UIGradient")
     bgGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 0, 5)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 0, 6)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(3, 3, 10)),
         ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 0, 8))
     })
     bgGrad.Rotation = 45
     bgGrad.Parent = overlay
 
-    -- Nebulosa roja
     local nebula = Instance.new("ImageLabel")
     nebula.Size = UDim2.fromScale(1.3, 1.3)
     nebula.Position = UDim2.fromScale(-0.15, -0.15)
     nebula.BackgroundTransparency = 1
     nebula.Image = "rbxassetid://5028857084"
     nebula.ImageColor3 = Color3.fromRGB(255, 20, 20)
-    nebula.ImageTransparency = 0.65
+    nebula.ImageTransparency = 0.6
     nebula.ZIndex = 101
     nebula.Parent = overlay
 
-    -- Estrellas animadas
-    for i = 1, 70 do
+    for i = 1, 80 do
         local star = Instance.new("Frame")
         local size = math.random(1, 4)
         star.Size = UDim2.fromOffset(size, size)
         star.Position = UDim2.fromScale(math.random(), math.random())
-        star.BackgroundColor3 = i % 7 == 0 and Color3.fromRGB(255, 160, 160) or Color3.fromRGB(255, 255, 255)
+        star.BackgroundColor3 = i % 6 == 0 and Color3.fromRGB(255, 160, 160) or Color3.fromRGB(255, 255, 255)
         star.BackgroundTransparency = math.random(0, 50) / 100
         star.BorderSizePixel = 0
         star.ZIndex = 102
@@ -5226,12 +5284,11 @@ local function playLoadingScreen()
         end)
     end
 
-    -- Líneas futuristas
     local scanLine = Instance.new("Frame")
     scanLine.Size = UDim2.new(1, 0, 0, 2)
     scanLine.Position = UDim2.fromScale(0, 0)
-    scanLine.BackgroundColor3 = RED_TOP
-    scanLine.BackgroundTransparency = 0.5
+    scanLine.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+    scanLine.BackgroundTransparency = 0.4
     scanLine.BorderSizePixel = 0
     scanLine.ZIndex = 103
     scanLine.Parent = overlay
@@ -5246,44 +5303,31 @@ local function playLoadingScreen()
     local card = Instance.new("Frame")
     card.AnchorPoint = Vector2.new(0.5, 0.5)
     card.Position = UDim2.fromScale(0.5, 0.5)
-    card.Size = UDim2.fromOffset(420, 280)
+    card.Size = UDim2.fromOffset(420, 290)
     card.BackgroundColor3 = Color3.fromRGB(8, 8, 16)
-    card.BackgroundTransparency = 0.15
+    card.BackgroundTransparency = 0.12
     card.BorderSizePixel = 0
     card.ZIndex = 104
     card.Parent = overlay
     applyCorner(card, 18)
-    applyStroke(card, 2, RED_BOT, 0.3)
+    applyStroke(card, 2, Color3.fromRGB(160, 10, 10), 0.25)
 
     local cardScale = Instance.new("UIScale")
     cardScale.Scale = math.max(0.5, uiScale.Scale)
     cardScale.Parent = card
 
-    local glow = Instance.new("ImageLabel")
-    glow.Size = UDim2.fromOffset(340, 340)
-    glow.AnchorPoint = Vector2.new(0.5, 0.5)
-    glow.Position = UDim2.new(0.5, 0, 0.32, 0)
-    glow.BackgroundTransparency = 1
-    glow.Image = "rbxassetid://5028857084"
-    glow.ImageColor3 = Color3.fromRGB(255, 20, 20)
-    glow.ImageTransparency = 0.7
-    glow.ZIndex = 105
-    glow.Parent = card
-
-    local logo = Instance.new("ImageLabel")
-    logo.Name = "KalyxLogo"
-    logo.Size = UDim2.fromOffset(190, 190)
-    logo.AnchorPoint = Vector2.new(0.5, 0.5)
-    logo.Position = UDim2.new(0.5, 0, 0.32, 0)
-    logo.BackgroundTransparency = 1
-    logo.Image = LOGO_ASSET_ID
-    logo.ScaleType = Enum.ScaleType.Fit
+    -- LOGO VECTORIAL (sin Asset ID)
+    local logo = createKalyxLogo(
+        card,
+        UDim2.fromOffset(160, 160),
+        UDim2.new(0.5, -80, 0, 18),
+        false
+    )
     logo.ZIndex = 106
-    logo.Parent = card
 
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.fromOffset(0, 175)
+    nameLbl.Position = UDim2.fromOffset(0, 182)
     nameLbl.Size = UDim2.new(1, 0, 0, 32)
     nameLbl.Text = "KALYX HUB"
     styleText(nameLbl, 24, true, TEXT_MAIN, FONT)
@@ -5294,7 +5338,7 @@ local function playLoadingScreen()
 
     local status = Instance.new("TextLabel")
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(0, 208)
+    status.Position = UDim2.fromOffset(0, 214)
     status.Size = UDim2.new(1, 0, 0, 20)
     status.Text = T("Cargando recursos...")
     styleText(status, 12, true, TEXT_SUB, FONT2)
@@ -5302,7 +5346,7 @@ local function playLoadingScreen()
     status.Parent = card
 
     local trackBar = Instance.new("Frame")
-    trackBar.Position = UDim2.fromOffset(30, 234)
+    trackBar.Position = UDim2.fromOffset(30, 240)
     trackBar.Size = UDim2.new(1, -60, 0, 12)
     trackBar.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
     trackBar.BorderSizePixel = 0
@@ -5317,11 +5361,11 @@ local function playLoadingScreen()
     fill.ZIndex = 107
     fill.Parent = trackBar
     applyCorner(fill, 6)
-    applyGradient(fill, RED_GLOW, RED_BOT, 0)
+    applyGradient(fill, Color3.fromRGB(255, 130, 130), Color3.fromRGB(140, 10, 10), 0)
 
     local pct = Instance.new("TextLabel")
     pct.BackgroundTransparency = 1
-    pct.Position = UDim2.fromOffset(0, 250)
+    pct.Position = UDim2.fromOffset(0, 256)
     pct.Size = UDim2.new(1, 0, 0, 16)
     pct.Text = "0%"
     styleText(pct, 11, false, RED_TOP, FONT)
@@ -5341,19 +5385,19 @@ local function playLoadingScreen()
 
     task.spawn(function()
         while card.Parent do
-            tween(logo, 1.0, {Size = UDim2.fromOffset(204, 204)}, Enum.EasingStyle.Sine)
-            tween(glow, 1.0, {ImageTransparency = 0.5})
+            tween(logo, 1.0, {Size = UDim2.fromOffset(172, 172)}, Enum.EasingStyle.Sine)
+            tween(logo, 1.0, {Position = UDim2.new(0.5, -86, 0, 12)}, Enum.EasingStyle.Sine)
             task.wait(1.0)
             if not card.Parent then break end
-            tween(logo, 1.0, {Size = UDim2.fromOffset(190, 190)}, Enum.EasingStyle.Sine)
-            tween(glow, 1.0, {ImageTransparency = 0.7})
+            tween(logo, 1.0, {Size = UDim2.fromOffset(160, 160)}, Enum.EasingStyle.Sine)
+            tween(logo, 1.0, {Position = UDim2.new(0.5, -80, 0, 18)}, Enum.EasingStyle.Sine)
             task.wait(1.0)
         end
     end)
 
     local STEPS = 25
     for i = 1, STEPS do
-        if not gui.Parent then overlay:Destroy() return end
+        if not gui.Parent or not overlay.Parent then break end
         local a = i / STEPS
         tween(fill, 0.05, {Size = UDim2.new(a, 0, 1, 0)})
         pct.Text = math.floor(a * 100) .. "%"
@@ -5364,8 +5408,7 @@ local function playLoadingScreen()
     end
 
     task.wait(0.15)
-    if not gui.Parent then overlay:Destroy() return end
-    overlay:Destroy()
+    if overlay and overlay.Parent then overlay:Destroy() end
     root.Visible = true
     local target = math.max(0.42, math.min(1, (gui.AbsoluteSize.X * 0.94) / 560, (gui.AbsoluteSize.Y * 0.9) / 360))
     uiScale.Scale = target * 0.85
@@ -5382,9 +5425,10 @@ task.spawn(function()
     end
 end)
 
-task.delay(5, function()
-    local old = gui:FindFirstChild("Loading")
-    if old then old:Destroy() root.Visible = true end
+task.delay(6, function()
+    local old = gui and gui:FindFirstChild("Loading")
+    if old then old:Destroy() end
+    if root then root.Visible = true end
 end)
 
 selectTab("PRINCIPAL")
